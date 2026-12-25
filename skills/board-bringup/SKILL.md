@@ -36,7 +36,8 @@ a sequence, supply settings, measurement table and debug tree.
 ### 1. Collect the rail budget
 
 For each rail: name, net, voltage, tolerance, maximum current, source/sequence,
-test point. Put it in YAML (examples/rails.example.yaml) or JSON. If a value is
+test point, and **supply**: `external` (you connect it) or `onboard` (a regulator on
+the board makes it). The script stops when it cannot tell. Put it in YAML (examples/rails.example.yaml) or JSON. If a value is
 unknown, stop and read the datasheet; the script refuses to invent it.
 
 ### 2. Generate the plan
@@ -61,7 +62,10 @@ fault, not a load.
 
 ### 4. Sequence the rails
 
-Follow the plan table: set the supply, apply the current limit (1.2x the
+**Never connect a supply to an onboard rail**: it feeds the regulator backwards and
+hides whether it works. Turn it on by its enable pin and measure it.
+
+For external rails follow the plan table: set the supply, apply the current limit (1.2x the
 declared maximum), measure at the test point, record voltage and current.
 Keep earlier rails on when a later rail depends on them. Stop on a failure.
 
@@ -88,13 +92,15 @@ rails:
     tolerance_v: 0.15
     max_current_a: 0.8
     source: LDO from VBAT
+    supply: onboard          # external | onboard
+    enable: drive EN_3V3 high   # optional, for onboard rails
     sequence: 2
     test_point: TP2
     notes: current-limited first power
 ~~~
 
-Fields: name, net, voltage, tolerance_v, max_current_a, source, sequence,
-test_point, notes. The script computes the current limit and pass window.
+Fields: name, net, voltage, tolerance_v, max_current_a, source, supply, enable,
+sequence, test_point, notes. The script computes the current limit and pass window.
 
 ## Reference map
 

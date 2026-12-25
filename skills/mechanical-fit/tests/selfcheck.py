@@ -39,6 +39,11 @@ with contextlib.redirect_stdout(io.StringIO()):
     example = os.path.join(os.path.dirname(HERE), "examples", "display-stack.example.yaml")
     if sc.yaml is not None and sc.main(["--file", example, "--limit", "12"]) != 0:
         fails.append("example file should pass")
+    plug = os.path.join(os.path.dirname(HERE), "examples", "cable-plug.example.yaml")
+    if not os.path.exists(plug):
+        fails.append("no example for a plugged-in cable")
+    elif sc.yaml is not None and sc.main(["--file", plug, "--min-limit", "0.3"]) != 1:
+        fails.append("cable example: the receptacle clears but the plug must not")
 
 if fails:
     print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)

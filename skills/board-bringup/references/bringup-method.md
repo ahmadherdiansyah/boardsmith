@@ -12,6 +12,7 @@
 
 ## Current-limited first power
 
+- Only for rails that come from outside. A rail made on the board is enabled and measured, never fed.
 - Set the supply to the rail voltage and the current limit to 1.2x the declared
   maximum (the script does this arithmetic).
 - Apply power; watch the current before the voltage. A rail that jumps to the

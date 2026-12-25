@@ -32,8 +32,11 @@ test plan, and says clearly what is not proven.
 ### 1. Loss budget
 
 For each hot part: input power, output power, efficiency or quiescent current,
-and the share dissipated in the package versus the board. Record the worst-case
-ambient.
+and the share dissipated in the package versus the board.
+
+Judge the **worst corner, not the typical one**: highest input voltage, highest
+load current from the datasheet's maximum column, and hottest air, all three at
+once. A regulator that looks fine at 5.0 V can go over its limit at 5.25 V.
 
 ### 2. Datasheet thermal data
 
@@ -48,6 +51,7 @@ python3 $S/thermal_calc.py area --power 2 --dt 40 --theta_jc 5
 python3 $S/thermal_calc.py via --drill 0.3 --plating 0.025 --length 1.6 --count 16
 python3 $S/thermal_calc.py current --width 1.0 --copper 0.035 --dt 10
 python3 $S/thermal_calc.py junction --power 2 --theta_ja 25 --ambient 40
+python3 $S/thermal_calc.py ldo --vin 5:5.25 --vout 3.3 --amps 0.13:0.21 --ambient 25:40 --theta_ja 188 --limit 125   # exit 1 = worst corner over
 python3 ~/.claude/skills/thermal-design/tests/selfcheck.py   # verify the calculator itself
 ~~~
 
@@ -55,6 +59,10 @@ python3 ~/.claude/skills/thermal-design/tests/selfcheck.py   # verify the calcul
 - via: one via and an array, from the plated annulus and copper conductivity.
 - current: IPC-2152 curve fit (ECSS D.2) for a width/copper/delta-T.
 - junction: ambient + P*theta.
+- ldo: the same for a linear regulator, typical and worst corner side by side.
+
+When the worst corner is within about 20 C of the limit, or several hot parts
+share the board, solve the real copper with kipi (`solve.py heat`).
 
 ### 4. Design the path
 

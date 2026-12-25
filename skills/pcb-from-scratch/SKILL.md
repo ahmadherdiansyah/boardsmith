@@ -61,16 +61,25 @@ approval, say why, and ask again. If `status` prints HOLD, fix that first.
 |---|---|---|---|---|
 | 1 | Requirements | `[requirements]` is filled, or the open items are named | [front-end](references/front-end.md) | |
 | 2 | Architecture | block diagram, power budget and pin map exist; `pcbflow.py power` exits 0 | [front-end](references/front-end.md), datasheet-db | **yes** |
-| 3 | Parts | every part has an MPN, a datasheet, checked stock and a verified footprint | part-judge, datasheet-db, kicad-happy:lcsc | |
-| 4 | Schematic | ERC has 0 errors, the netlist matches the pin map, and the drawing is readable | [connector](references/kicad-connector.md); easyeda-wired-schematic for EasyEDA | **yes** |
+| 3 | Parts | every part has an MPN, a datasheet, checked stock and a verified footprint. Look in datasheet-db first (`dsdb.py show`, `search`); call a value unsourced only after that | part-judge, datasheet-db, kicad-happy:lcsc | |
+| 4 | Schematic | ERC has 0 errors, the netlist matches the pin map, and the drawing is readable | [connector](references/kicad-connector.md); for EasyEDA easyeda-wired-schematic and [easyeda](references/easyeda.md) | **yes** |
 | 5 | Layout preparation | stackup, rules, outline and draft placement are done, and the board's nets match the schematic | stackup-impedance, thermal-design, mechanical-fit, [connector](references/kicad-connector.md) | **yes**, and choose who routes |
 | 6 | Routing | nothing unconnected, DRC has 0 errors | [manual routing](references/manual-routing.md) | |
-| 7 | Checks | every finding is fixed or accepted by the user | pcb-judge, kipi, thermal-design, mechanical-fit, dft-testability | **yes** |
-| 8 | Release | the package is exported from the checked board and its files were opened | [connector](references/kicad-connector.md), kicad-happy:jlcpcb, hardware-docs, board-bringup | |
+| 7 | Checks | every `[check.*]` in design.toml has a result, and every finding is fixed or accepted by the user | pcb-judge, kipi, thermal-design, mechanical-fit, dft-testability | **yes** |
+| 8 | Release | the package is exported from the checked board and its files were opened | [connector](references/kicad-connector.md) or [easyeda](references/easyeda.md), kicad-happy:jlcpcb, hardware-docs, board-bringup | |
 
 If a listed skill is missing, do that check by hand and say it was by hand.
-Skip a check only when it cannot matter (no impedance work on a board with only
-an LDO and an LED), and record the skip as a decision.
+
+**Stage 7 has five checks: pcb_judge, kipi, thermal, mechanical, test_access.**
+Write what came out into `result` right after running each one. `status` prints
+HOLD while one is empty.
+
+- A check that cannot matter on this board gets `skipped = "why; told the user DATE"`.
+  Say it in the stage 7 message too, not only in the file.
+- Lack of time, or a tool that is awkward to start, is not a reason to skip. Say
+  the check is still open and leave stage 7 undone.
+- When copper, a part or a height changes, clear the results it touches and run
+  those checks again.
 
 At stage 5, ask who routes: the user, Claude, or a split by net. Recommend the
 user for RF, switching regulators and high-speed pairs. Set `router` to match.
@@ -80,7 +89,8 @@ user for RF, switching regulators and high-speed pairs. Set `router` to match.
 Keep it short enough to read on a phone:
 
 1. What was decided, and the two or three choices that would be costly to change.
-2. What is unverified or tight, with the number.
+2. What is unverified or tight, with the number. At stage 7, all five checks by
+   name, with result or skip reason.
 3. The picture: block diagram, schematic, placement or board.
 4. One question that asks for the approval.
 
@@ -90,6 +100,7 @@ Keep it short enough to read on a phone:
 python3 $F status PROJECT_DIR && python3 $F audit PROJECT_DIR
 ~~~
 
-Then follow "Release" in [connector](references/kicad-connector.md). Zones that
+Then follow "Release" in [connector](references/kicad-connector.md), or step 9 of
+[easyeda](references/easyeda.md). Zones that
 are not filled in the saved file export as **missing copper with no warning**.
 If a DFM report comes back from the fab, use dfm-report-review.

@@ -8,6 +8,7 @@ rails:
     tolerance_v: 0.3
     max_current_a: 1.5
     source: bench supply
+    supply: external        # you connect it
     sequence: 1
     test_point: TP1
     notes: current-limited first power; no RF module fitted yet
@@ -17,6 +18,8 @@ rails:
     tolerance_v: 0.15
     max_current_a: 0.8
     source: LDO from VBAT
+    supply: onboard         # the board makes it: measure it, never feed it
+    enable: on when VBAT is present
     sequence: 2
     test_point: TP2
   - name: 4V2
@@ -25,5 +28,7 @@ rails:
     tolerance_v: 0.2
     max_current_a: 0.6
     source: boost from VBAT
+    supply: onboard
+    enable: drive EN_4V2 high
     sequence: 2
     test_point: TP3

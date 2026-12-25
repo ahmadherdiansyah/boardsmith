@@ -17,6 +17,7 @@ The rails file is the only place currents, voltages and sequence come from:
         source: bench supply
         sequence: 1
         test_point: TP1
+        supply: external            # external = you connect it; onboard = the board makes it
         notes: current-limited first power
 
 The script never edits the board. It reads references and test points, checks
@@ -34,6 +35,21 @@ POWER_RX = re.compile(
     r"(^|_)(GND|AGND|PGND|VCC|VDD|VSS|VBUS|VBAT|VIN|VOUT|VREF|PACK|BATT|3V3|5V|1V8|2V5|4V2|12V|24V|PWR)(_|$)",
     re.I,
 )
+
+
+ONBOARD_RX = re.compile(r"\b(ldo|buck|boost|smps|dc-?dc|regulators?|converter|charger|load switch|on-?board)\b", re.I)
+EXTERNAL_RX = re.compile(r"\b(bench|battery|usb|adapter|external|mains|pack|poe)\b", re.I)
+
+
+def supply_kind(rail):
+    """external = you connect a supply; onboard = the board makes it, never feed it. None = not stated."""
+    given = str(rail.get("supply") or "").strip().lower()
+    if given:
+        return given if given in ("external", "onboard") else None
+    source = str(rail.get("source") or "")
+    if ONBOARD_RX.search(source):
+        return "onboard"
+    return "external" if EXTERNAL_RX.search(source) else None
 
 
 def _scalar(text):
@@ -169,6 +185,9 @@ def validate(data, facts):
                 raise ValueError
         except (TypeError, ValueError):
             errors.append(where + ": max_current_a must be positive")
+        if supply_kind(r) is None:
+            errors.append("%s: supply must be external (you connect it) or onboard (the board makes it), got %r" % (
+                where, r.get("supply")))
         if r.get("tolerance_v") is not None:
             try:
                 if float(r["tolerance_v"]) < 0:
@@ -242,12 +261,13 @@ def plan_md(data, facts, errors, warnings, path):
         v = float(r.get("voltage"))
         tol = float(r.get("tolerance_v") or 0.0)
         limit = float(r.get("max_current_a")) * 1.2
-        lines.append("| %s | %s | %s | %.2f V | +/- %.2f V | %.2f A | %s | %s |" % (
+        lines.append("| %s | %s | %s | %.2f V | +/- %.2f V | %s | %s | %s |" % (
             r.get("sequence") if r.get("sequence") is not None else "-",
-            r.get("name") or "?", r.get("net") or "?", v, tol, limit,
-            r.get("source") or "bench", r.get("test_point") or "probe pad"))
+            r.get("name") or "?", r.get("net") or "?", v, tol,
+            "%.2f A" % limit if supply_kind(r) == "external" else "made on the board",
+            r.get("source") or "not stated", r.get("test_point") or "probe pad"))
     lines.append("")
-    lines.append("Current limit = 1.2 x the declared maximum. Start at the lowest rail and keep earlier rails on.")
+    lines.append("Current limit = 1.2 x the declared maximum, for rails you connect. Start at the lowest rail and keep earlier rails on.")
     lines.append("")
 
     lines.append("## 3. Power-up steps")
@@ -256,9 +276,17 @@ def plan_md(data, facts, errors, warnings, path):
         v = float(r.get("voltage"))
         tol = float(r.get("tolerance_v") or 0.0)
         lo, hi = v - tol, v + tol
-        lines.append("%d. **%s**: set %.2f V, limit %.2f A, apply. Measure at %s." % (
-            n, r.get("name"), v, float(r.get("max_current_a")) * 1.2,
-            r.get("test_point") or "the rail pad"))
+        where = r.get("test_point") or "the rail pad"
+        kind = supply_kind(r)
+        if kind == "external":
+            lines.append("%d. **%s**: set %.2f V, limit %.2f A, apply. Measure at %s." % (
+                n, r.get("name"), v, float(r.get("max_current_a")) * 1.2, where))
+        elif kind == "onboard":
+            lines.append("%d. **%s**: made on the board (%s). Do not connect a supply to it. %s. Measure at %s." % (
+                n, r.get("name"), r.get("source") or "source not stated",
+                "Enable: " + str(r["enable"]) if r.get("enable") else "Keep its input rail on", where))
+        else:
+            lines.append("%d. **%s**: BLOCKED, supply not stated. Measure only, at %s." % (n, r.get("name"), where))
         lines.append("   Pass: %.2f-%.2f V and current below %.2f A. Record both." % (
             lo, hi, float(r.get("max_current_a"))))
         if r.get("notes"):

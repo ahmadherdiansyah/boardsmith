@@ -40,6 +40,12 @@ or `$E doc api --search "net flag"`. Read it before guessing a signature; the re
 | `netlist.js` | `{page?}` | Protel2 netlist text |
 | `drc.js` | - | schematic DRC |
 | `export_png.js` | `{page, out}` | PNG of one page (look at it with Read) |
+| `pcb_state.js` | `{pcb?}` | every part on the board: position, angle, net of each pin (read-only) |
+| `pcb_drc.js` | `{pcb?, short?}` | board DRC; `short` proves the check sees a deliberate fault, and writes for a moment |
+| `pcb_export.js` | `{pcb?}` | Gerber, BOM, CPL and ODB++; call it through `pcb_export.py` |
+
+`scripts/pcb_export.py OUTDIR --layers N` writes the four files and fails on a missing layer, pour or outline. Use its
+`odb.tgz` for kipi, not a `.epro2`.
 
 `scripts/cmpnet.py NETLIST INTENDED.json` compares the netlist with `{"NET": ["R1-1", ...]}` by pin sets and exits 1 on
 any missing, merged or stray net. This is the real proof a schematic edit is right; DRC alone is not.

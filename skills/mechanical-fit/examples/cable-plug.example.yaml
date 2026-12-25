@@ -1,0 +1,9 @@
+# Gap between a plugged-in cable and the part above it. All values here are placeholders:
+# measure the cable you will really use, the overmould is thicker than the metal shell.
+#   python3 stack_calc.py --file cable-plug.example.yaml --min-limit 0.3
+# The receptacle alone (half height 1.6) would leave 3.0 mm here. The plug's overmould does not fit.
+name: USB-C plug under a battery
+dims:
+  - {name: height_of_part_above, nominal: 10.0, plus: 0.30, minus: 0.30, direction: 1}
+  - {name: connector_centre_height, nominal: 5.4, plus: 0.20, minus: 0.20, direction: -1}
+  - {name: plug_overmould_half, nominal: 4.5, plus: 0.50, minus: 0.50, direction: -1}

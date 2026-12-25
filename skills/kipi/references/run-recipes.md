@@ -55,6 +55,10 @@ Keep the file next to the board with the same stem (Board.zip, Board.hyp);
 KiPI shares the board's setup. ODB++ from EasyEDA is supported (the sample
 CardTalkie snapshot came from odb++ easyeda-odb).
 
+Check the layer count after every import (`solve.py snapshot --expect-layers N`): a
+`.epro2` of a 4-layer board came in with two copper layers and no error. An ODB++ from
+EasyEDA had all layers but default dielectric thicknesses; put in the fab's own.
+
 ## Report
 
 Set html_report/report_format in the setup, or press Report in the GUI, to
@@ -76,9 +80,9 @@ on, and a notes box.
 | Error about "switcher" | VRM kind must be smps |
 | Report not written | check report_format and write permission next to the board |
 
-## Automation boundary
+## Without the window
 
-KiPI 1.0.2 has no headless solve/report CLI: the documented entry point opens
-the GUI. Agents can prepare and validate the setup, extract snapshots, launch
-the app or plugin, and read the resulting report - but the Solve/Report click
-is a GUI action. Do not promise a fully headless run.
+KiPI 1.0.2 documents no command line for solving, but its solvers are plain Python.
+`scripts/solve.py` calls them with KiPI's own environment (`KIPI_PYTHON`, `KIPI_SRC`
+override the paths). These are internals and can change with any KiPI release: run
+`tests/selfcheck.py` after an update. The HTML report and the maps still need the window.
