@@ -41,6 +41,26 @@ def ipc2152_current(width_mm, copper_mm, delta_t_c):
     return k0 * (delta_t_c ** k1) * ((c1 * area) ** (m0 * (delta_t_c ** m1)))
 
 
+def ldo_corners(vin, vout, amps, ambient, theta, limit):
+    """Linear regulator at typical and at worst case. Each of vin, amps, ambient is (typical, maximum).
+    The verdict uses all three maxima together; quiescent current is left out."""
+    out = {}
+    for name, k in (("nominal", 0), ("worst", 1)):
+        p = max(vin[k] - vout, 0) * amps[k]
+        out[name] = {"loss_w": round(p, 3), "junction_c": round(ambient[k] + p * theta, 1)}
+    out["limit_c"] = limit
+    out["ok"] = out["worst"]["junction_c"] <= limit
+    return out
+
+
+def _range(text):
+    lo, _, hi = text.partition(":")
+    lo, hi = float(lo), float(hi or "nan")
+    if not hi >= lo:
+        raise argparse.ArgumentTypeError("want TYPICAL:MAXIMUM, for example 5:5.25")
+    return lo, hi
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -75,6 +95,13 @@ def main(argv=None):
     j.add_argument("--ambient", type=float, default=25.0)
     j.add_argument("--json", action="store_true")
 
+    d = sub.add_parser("ldo", help="regulator junction at typical and worst case")
+    for name in ("--vin", "--amps", "--ambient"):
+        d.add_argument(name, type=_range, required=True, metavar="TYP:MAX")
+    for name in ("--vout", "--theta_ja", "--limit"):
+        d.add_argument(name, type=float, required=True)
+    d.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
     if args.cmd == "area":
         area = board_area_cm2(args.power, args.dt, args.theta_jc)
@@ -94,6 +121,8 @@ def main(argv=None):
         amps = ipc2152_current(args.width, args.copper, args.dt)
         out = {"current_a": round(amps, 2) if amps else None,
                "width_mm": args.width, "copper_mm": args.copper, "delta_t_c": args.dt}
+    elif args.cmd == "ldo":
+        out = ldo_corners(args.vin, args.vout, args.amps, args.ambient, args.theta_ja, args.limit)
     elif args.cmd == "rise":
         out = {"rise_c": round(args.power * args.theta, 1),
                "power_w": args.power, "theta_c_per_w": args.theta}
@@ -105,7 +134,7 @@ def main(argv=None):
     else:
         for k, v in out.items():
             print("%s: %s" % (k, v))
-    return 0
+    return 0 if out.get("ok", True) else 1
 
 
 if __name__ == "__main__":

@@ -57,6 +57,13 @@ off, the current-density map is only a bottleneck finder.
 | "PDN is below target" | KiPI AC sweep with the stated capacitor models and settings |
 | "board passes" | none of the above alone; the design budget and bench/fab sign-off own that |
 
+## Heat
+
+- Split of heat between pins, laminate conduction, still air and no enclosure are all
+  assumptions. State them with the number. A changed laminate name moved one result by 6 C.
+- theta in `--theta` is junction to the board at the pins, not theta_JA; theta_JA already
+  contains a test board and would count it twice.
+
 ## Escalate to bench or a solver when
 
 - A marginal PASS depends on capacitor ESR/ESL, DC bias or aging that KiPI

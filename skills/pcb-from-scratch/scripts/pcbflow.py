@@ -2,7 +2,7 @@
 """Keep the record of a from-scratch PCB project honest. Python 3.11+, standard library only.
 
     pcbflow.py init DIR      create DIR/design.toml from the template (never overwrites)
-    pcbflow.py status DIR    current stage; exit 1 if work ran past a missing approval
+    pcbflow.py status DIR    current stage; exit 1 past a missing approval or stage 7 check
     pcbflow.py power DIR     rail currents summed back to the source; exit 1 over a limit
     pcbflow.py audit DIR     look for autorouter files; exit 1 if any
 
@@ -19,6 +19,7 @@ STAGES = {1: "requirements", 2: "architecture", 3: "parts", 4: "schematic", 5: "
           6: "routing", 7: "checks", 8: "release"}
 GATED = (2, 4, 5, 7)
 ROUTERS = ("user", "claude", "split")
+CHECKS = ("pcb_judge", "kipi", "thermal", "mechanical", "test_access")  # stage 7 needs an answer for each
 
 
 def die(msg):
@@ -63,9 +64,22 @@ def status(folder):
     router = d.get("project", {}).get("router", "")
     if 5 in approved and router not in ROUTERS:
         bad.append(f"router is {router!r}; stage 5 approval must choose one of {', '.join(ROUTERS)}")
+    notes = []
+    checks = d.get("check", {})
+    bad += [f"check {c!r} is not one of {', '.join(CHECKS)}" for c in checks if c not in CHECKS]
+    for c in CHECKS:
+        result, skipped = (str(checks.get(c, {}).get(k, "")).strip() for k in ("result", "skipped"))
+        if result and skipped:
+            bad.append(f"check {c} has both a result and a skip reason; keep one")
+        elif result or skipped:
+            notes.append(f"      {c:<14}" + (result or "skipped: " + skipped))
+        elif 7 in done:
+            bad.append(f"stage 7 is done but check {c} has no result: run it, or write [check.{c}] skipped = why, and tell the user")
     for n, name in STAGES.items():
         mark = "done" if n in done else "-"
         print(f"  {n} {name:<20}{mark:<6}" + ("" if n not in GATED else "approved" if n in approved else "needs approval"))
+        if n == 7:
+            print("\n".join(notes) + "\n" if notes else "", end="")
     for b in bad:
         print("HOLD: " + b)
     waiting = [n for n in GATED if n in done and n not in approved]
@@ -74,6 +88,8 @@ def status(folder):
         print(f"now: waiting for approval of stage {waiting[0]} ({STAGES[waiting[0]]})")
     elif todo:
         print(f"now: stage {todo[0]} ({STAGES[todo[0]]})")
+    elif bad:
+        print("now: clear the HOLD lines above")
     else:
         print("all stages done")
     return 1 if bad else 0

@@ -71,6 +71,9 @@ both assume independent, centred tolerances.
 
 - Mounting holes: position, diameter vs screw boss, head clearance, keepout.
 - Connectors: opening alignment, overhang, mating depth, cable bend radius.
+- **Cables plugged in**: repeat the height and side clearance with the plug's
+  overmould, battery and neighbouring boards fitted. The overmould is thicker
+  than the receptacle (examples/cable-plug.example.yaml).
 - Height: tallest part under the lid, under the display, near a metal part.
 - Display: window alignment, gasket compression, FPC bend.
 - Thermal: expansion at the worst temperature; different CTE materials.
@@ -86,7 +89,7 @@ mechanical change that is not in the stack is not checked.
 | Topic | File |
 |---|---|
 | Standards, checklist, tolerance method | references/mechanical-method.md |
-| Example stack | examples/display-stack.example.yaml |
+| Example stacks | examples/display-stack.example.yaml, examples/cable-plug.example.yaml |
 | Calculator | scripts/stack_calc.py |
 
 ## What this does not prove

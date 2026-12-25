@@ -56,6 +56,24 @@ must_not = []          # e.g. "no BGA", "no parts under 0603"
 #why = ""
 #source = ""
 
+# Stage 7 needs an answer for every check: what came out and which file holds it, or why it
+# cannot matter on this board and when the user was told. "No time" is not a reason.
+[check.pcb_judge]
+result = ""
+skipped = ""
+[check.kipi]
+result = ""
+skipped = ""
+[check.thermal]
+result = ""            # worst case: highest input voltage, highest current, hottest air together
+skipped = ""
+[check.mechanical]
+result = ""            # with cables plugged in and the battery fitted
+skipped = ""
+[check.test_access]
+result = ""
+skipped = ""
+
 # done = date finished. approved = date and the user's own words. Clear `approved` when
 # something that approval covered changes; later stages are then held until it is given again.
 [stage.1]

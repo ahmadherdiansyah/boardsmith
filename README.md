@@ -65,8 +65,9 @@ kicad-happy plugin, which is not included here.
 ## Status
 
 The KiCad flow of `pcb-from-scratch` was run from schematic to Gerbers on one
-small 2-layer board with KiCad 10.0.6. Its EasyEDA path, boards with more than
-two layers and differential pairs have not been tried yet.
+small 2-layer board with KiCad 10.0.6. Its EasyEDA path was run from idea to
+order files on one 4-layer, 107-part board; that board has not been built yet.
+Differential pairs have not been tried.
 
 These skills help you find mistakes. They do not replace an engineering review,
 especially for mains voltage, batteries or RF compliance.
@@ -74,7 +75,8 @@ especially for mains voltage, batteries or RF compliance.
 ## Tests
 
 ```bash
-for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design; do
+for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
+         board-bringup easyeda-pro-cli kipi; do
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"
 done
 # pcb-judge needs KiCad's own Python:

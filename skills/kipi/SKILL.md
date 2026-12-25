@@ -90,7 +90,22 @@ the board as <board-stem>.kipi-setup.yml if KiPI should pick it up.
 
 ### 4. Solve and report
 
-Open the board or snapshot in KiPI, confirm the net selection and Solve tab,
+**From the terminal** (no window, KiPI 1.0.2; `solve.py --help` for all options):
+
+~~~bash
+V=$S/solve.py
+python3 $V snapshot odb.tgz board.kipi.json.gz --expect-layers 4       # not from KiCad: check nothing was lost
+python3 $V stackup board.kipi.json.gz SETUP.yml --mm .035,.2104,.0152,1.065,.0152,.2104,.035 \
+    --er 4.4,4.6,4.4 --material "7628,FR4 core,7628"                    # the fab's stackup, saved in SETUP.yml
+python3 $V dc   board.kipi.json.gz SETUP.yml
+python3 $V heat board.kipi.json.gz SETUP.yml --ambient 40 --set "VIN=5.25" --theta U2=54.1:125
+python3 $V ac   board.kipi.json.gz SETUP.yml "U2 3V3"                   # needs caps and probes in SETUP.yml
+~~~
+
+Judge heat at the worst corner: highest input voltage, maximum load current,
+hottest air. Independent cases can run side by side, two or three at a time.
+
+**In the window**, for maps and the HTML report: open the board or snapshot in KiPI, confirm the net selection and Solve tab,
 then **Solve all**. **Report** writes HTML (or PDF, per report_format) next to
 the board. In the plugin, **Load from KiCad** re-reads after edits.
 
@@ -110,6 +125,14 @@ limits, and which still need bench measurement.
 
 ## Setup rules that bite
 
+- KiPI puts a load's heat on its supply pin and a regulator's on its output pin.
+  On a small pin that shows a false hot spot. `solve.py heat` spreads it over the
+  thermal pad, or over the connected pins. Before believing a hot spot, look at
+  what sits there: an unconnected pin or a single fine pin means the model, not
+  the board.
+- A power rail through a resistor, ferrite or inductor needs a link, or the part
+  behind it is unsupplied.
+
 - Pins are **strings** in YAML: pins: ['1', '2'], not [1, 2].
 - VRM kind is one of source, ldo, smps, isolated - not "switcher".
 - Both sides of a series link must be selected power nets.
@@ -124,6 +147,7 @@ limits, and which still need bench measurement.
 |---|---|
 | YAML schema, PinRef, VRM/load/link fields, defaults | references/setup-schema.md |
 | Install, launch, snapshot, report, logs, troubleshooting | references/run-recipes.md |
+| Terminal solver: DC, heat, AC, snapshot, stackup | scripts/solve.py, tests/selfcheck.py |
 | What the numbers mean and when to escalate | references/interpreting-results.md |
 | Starter setup with defaults | examples/setup-template.yml |
 

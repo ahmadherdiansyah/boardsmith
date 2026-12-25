@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Self-check for thermal_calc.py against hand-computed values. Exit 0 = pass."""
+import contextlib, io
 import math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
@@ -29,6 +30,21 @@ check("ipc2152", i, 1.76, rel=0.02)
 if not (tc.ipc2152_current(2.0, 0.035, 10) > i and tc.ipc2152_current(1.0, 0.070, 10) > i
         and tc.ipc2152_current(1.0, 0.035, 20) > i):
     fails.append("ipc2152 is not monotonic in width/copper/rise")
+
+# Linear regulator at its worst corner: 5.25 V in, 3.3 V out, 0.2 A, 100 C/W, 40 C air.
+# P = 1.95*0.2 = 0.39 W -> 79 C. Nominal 5 V, 0.13 A, 25 C: 0.221 W -> 47.1 C. The verdict uses the worst corner.
+if not hasattr(tc, "ldo_corners"):
+    fails.append("ldo_corners is missing")
+else:
+    out = tc.ldo_corners(vin=(5.0, 5.25), vout=3.3, amps=(0.13, 0.2), ambient=(25, 40), theta=100, limit=78)
+    check("ldo nominal", out["nominal"]["junction_c"], 47.1)
+    check("ldo worst", out["worst"]["junction_c"], 79.0)
+    if out["ok"]:
+        fails.append("ldo: nominal passes but the worst corner is over 78 C, must not be ok")
+    with contextlib.redirect_stdout(io.StringIO()):
+        base = ["ldo", "--vin", "5:5.25", "--vout", "3.3", "--amps", "0.13:0.2", "--ambient", "25:40", "--theta_ja", "100", "--limit"]
+        if (tc.main(base + ["78"]), tc.main(base + ["125"])) != (1, 0):
+            fails.append("ldo: exit code must follow the worst corner")
 
 if fails:
     print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)

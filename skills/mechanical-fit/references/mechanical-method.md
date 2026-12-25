@@ -29,6 +29,7 @@ State the drawing/tolerance class you used.
 
 - Connector position vs opening; overhang and mating depth.
 - Cable bend radius and strain relief.
+- Plug overmould against everything near it, with the battery and the mating board in place.
 - USB/audio/SD insertion path; finger access.
 - Antenna keepout vs metal case or battery.
 

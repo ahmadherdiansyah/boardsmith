@@ -89,7 +89,26 @@ check("skipped stage", run("status", stages((1, 2, 4), (2, 4))), 1, "stage 3 is 
 check("approved but not done", run("status", stages((1,), (2,))), 1, "stage 2 is approved but not done")
 check("router not chosen", run("status", stages(range(1, 6), (2, 4, 5), "")), 1, "router")
 check("autorouter refused", run("status", stages(range(1, 6), (2, 4, 5), "freerouting")), 1, "router")
-check("finished", run("status", stages(range(1, 9), (2, 4, 5, 7))), 0, "all stages done")
+CHECKS = ("pcb_judge", "kipi", "thermal", "mechanical", "test_access")
+
+
+def checks(**change):
+    out = ""
+    for n in CHECKS:
+        v = change.get(n, ("0 findings, report.md", ""))
+        out += "" if v is None else f'[check.{n}]\nresult = "{v[0]}"\nskipped = "{v[1]}"\n'
+    return out
+
+
+ALL = stages(range(1, 9), (2, 4, 5, 7))
+check("finished", run("status", ALL + checks()), 0, "all stages done")
+check("checks never recorded", run("status", ALL), 1, "HOLD", "kipi", "mechanical", absent=("all stages done",))
+check("one check forgotten", run("status", ALL + checks(kipi=None)), 1, "HOLD", "kipi", absent=("HOLD: stage 7 is done but check thermal",))
+check("one check left blank", run("status", ALL + checks(kipi=(" ", ""))), 1, "HOLD", "kipi")
+check("skip with a reason", run("status", ALL + checks(kipi=("", "one LED, 10 mA; user told 2026-12-25"))), 0, "skipped: one LED")
+check("both result and skip", run("status", ALL + checks(kipi=("ok", "no time"))), 1, "HOLD", "kipi")
+check("misspelt check", run("status", ALL + checks() + '[check.kippi]\nresult = "x"\n'), 1, "kippi")
+check("checks not asked for before stage 7", run("status", stages(range(1, 7), (2, 4, 5))), 0, "now: stage 7", absent=("HOLD",))
 
 check("clean folder", run("audit", "", [("a.kicad_pcb", "")]), 0, "no autorouter")
 check("session file", run("audit", "", [("a.ses", "")]), 1, "a.ses")
