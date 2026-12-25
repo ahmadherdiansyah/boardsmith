@@ -206,12 +206,12 @@ function draw() {
   tip(); document.documentElement.lang = lang; $("#lang").textContent = t.other; $("[data-t=project]").textContent = t.project;
   if (!p) { $("#main").replaceChildren(sec(null, t.empty)); return; }
   document.title = p.name; const key = document.activeElement?.dataset?.key, here = tab(), r = p.review;
-  $("#main").replaceChildren(h("h1", {}, p.name), h("p", { class: "lead" }, headline()), oldTag(r && r.stages[6].done && p.fresh.stale.length > 0, t.oldHead),
+  $("#main").replaceChildren(...[h("h1", {}, p.name), h("p", { class: "lead" }, headline()), oldTag(r && r.stages[6].done && p.fresh.stale.length > 0, t.oldHead),
     r && h("ol", { class: "stages" }, r.stages.map(s => h("li", { class: (s.done ? "done" : "") + (s.done && s.gated && !s.approved ? " wait" : "") + (r.now.stage === s.n ? " now" : "") }, h("span", { class: "dot" }, s.done && s.gated && !s.approved ? "!" : s.done ? "✓" : s.n), h("b", {}, t.stage[s.n - 1]),
       h("span", { class: "soft" }, s.gated && s.done ? (s.approved ? t.approved : t.needs) : s.done ? t.done : t.open)))),
     h("nav", { role: "tablist" }, TABS.map(x => h("button", { role: "tab", id: "tab-" + x, "data-key": "tab-" + x, "aria-controls": "panel", "aria-selected": x === here ? "true" : "false", tabindex: x === here ? 0 : -1, onclick: () => go(x),
       onkeydown: e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const n = TABS[(TABS.indexOf(x) + d + TABS.length) % TABS.length]; go(n); setTimeout(() => $("#tab-" + n).focus()); } } }, t[x]))),
-    h("div", { id: "panel", role: "tabpanel", "aria-labelledby": "tab-" + here }, errorBox(), views[here]()));
+    h("div", { id: "panel", role: "tabpanel", "aria-labelledby": "tab-" + here }, errorBox(), views[here]())].filter(Boolean));
   if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 const get = async path => { const r = await fetch(path); if (!r.ok) throw new Error(r.status); return r.json(); };
