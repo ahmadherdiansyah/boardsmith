@@ -1,0 +1,7 @@
+name: display stack inside the front case
+dims:
+  - {name: pcb_thickness, nominal: 1.6, plus: 0.16, minus: 0.16, direction: 1}
+  - {name: standoff, nominal: 5.0, plus: 0.10, minus: 0.10, direction: 1}
+  - {name: display_pcb, nominal: 1.0, plus: 0.10, minus: 0.10, direction: 1}
+  - {name: display_glass, nominal: 2.2, plus: 0.15, minus: 0.15, direction: 1}
+  - {name: case_recess, nominal: 1.0, plus: 0.10, minus: 0.10, direction: -1}

@@ -1,0 +1,95 @@
+---
+name: pcb-from-scratch
+description: >-
+  Design a new PCB from an idea to an order-ready package: requirements,
+  architecture, power budget, pin map, parts, schematic, layout preparation,
+  hand routing, checks and release, with user approval at four gates and a
+  project record that another session can continue. Never autoroutes. Use when
+  asked to design or build a board from zero, "buat PCB untuk ...", "rancang
+  PCB dari nol", "dari ide sampai Gerber", "bikin board baru", "lanjutkan
+  desain PCB", or when a project folder holds a design.toml from this skill.
+  KiCad by default, EasyEDA Pro on request. For reviewing an existing board use
+  pcb-judge; for changing a released one use eco-change.
+argument-hint: "[what the board does | project folder]"
+---
+
+# PCB from scratch
+
+This skill owns the order of work, the early stages and the approvals. Other
+skills do the calculating and reviewing; call them where the table says so.
+
+## Rules
+
+- **Never autoroute.** No tool may choose a copper path, whoever is routing,
+  however late it is, and even if another skill recommends it. That covers:
+  - the KiCad connector's `autoroute`, `export_dsn`, `import_ses`, and
+    Freerouting in any form;
+  - text-to-cad's `route(b, plan)`, whose docs say it is "no autorouter"; it
+    finds its own path, so it is one here;
+  - EasyEDA's auto routing;
+  - a path-finding script of your own.
+
+  If hand routing does not fit the deadline, say so and offer a smaller scope
+  or a later date.
+- **Stop at the gates.** After stages 2, 4, 5 and 7, show the result, ask, and
+  wait. "Saya buru-buru" shortens the summary, not the gate.
+- **No number without a source.** Take it from a datasheet page, a measurement
+  or a calculation. Otherwise leave `source` empty and call it unverified in
+  the reply too.
+- **Project rules win.** If the project's CLAUDE.md says layout belongs to the
+  user, stages 5 to 7 produce instructions, not edits to the board file.
+- **A tool's "success" is not proof.** Judge by KiCad's ERC, netlist, DRC and a
+  picture you have looked at.
+- **Never place the order.** The user does that.
+
+## Start or resume
+
+~~~bash
+F=~/.claude/skills/pcb-from-scratch/scripts/pcbflow.py
+python3 $F init PROJECT_DIR      # new project: creates design.toml
+python3 $F status PROJECT_DIR    # existing project: shows where to continue
+~~~
+
+`design.toml` is the project's memory: requirements, power tree, pin map,
+decisions and approvals. Update it as you go. Record an approval with its date
+and the user's own words. When something already approved changes, clear that
+approval, say why, and ask again. If `status` prints HOLD, fix that first.
+
+## Stages
+
+| # | Stage | Finished when | Use | Gate |
+|---|---|---|---|---|
+| 1 | Requirements | `[requirements]` is filled, or the open items are named | [front-end](references/front-end.md) | |
+| 2 | Architecture | block diagram, power budget and pin map exist; `pcbflow.py power` exits 0 | [front-end](references/front-end.md), datasheet-db | **yes** |
+| 3 | Parts | every part has an MPN, a datasheet, checked stock and a verified footprint | part-judge, datasheet-db, kicad-happy:lcsc | |
+| 4 | Schematic | ERC has 0 errors, the netlist matches the pin map, and the drawing is readable | [connector](references/kicad-connector.md); easyeda-wired-schematic for EasyEDA | **yes** |
+| 5 | Layout preparation | stackup, rules, outline and draft placement are done, and the board's nets match the schematic | stackup-impedance, thermal-design, mechanical-fit, [connector](references/kicad-connector.md) | **yes**, and choose who routes |
+| 6 | Routing | nothing unconnected, DRC has 0 errors | [manual routing](references/manual-routing.md) | |
+| 7 | Checks | every finding is fixed or accepted by the user | pcb-judge, kipi, thermal-design, mechanical-fit, dft-testability | **yes** |
+| 8 | Release | the package is exported from the checked board and its files were opened | [connector](references/kicad-connector.md), kicad-happy:jlcpcb, hardware-docs, board-bringup | |
+
+If a listed skill is missing, do that check by hand and say it was by hand.
+Skip a check only when it cannot matter (no impedance work on a board with only
+an LDO and an LED), and record the skip as a decision.
+
+At stage 5, ask who routes: the user, Claude, or a split by net. Recommend the
+user for RF, switching regulators and high-speed pairs. Set `router` to match.
+
+## At a gate
+
+Keep it short enough to read on a phone:
+
+1. What was decided, and the two or three choices that would be costly to change.
+2. What is unverified or tight, with the number.
+3. The picture: block diagram, schematic, placement or board.
+4. One question that asks for the approval.
+
+## Before the release
+
+~~~bash
+python3 $F status PROJECT_DIR && python3 $F audit PROJECT_DIR
+~~~
+
+Then follow "Release" in [connector](references/kicad-connector.md). Zones that
+are not filled in the saved file export as **missing copper with no warning**.
+If a DFM report comes back from the fab, use dfm-report-review.

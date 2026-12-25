@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "waivers": [
+    {
+      "rule": "G01",
+      "net": "LORA_SCK",
+      "reason": "SPI runs at 8 MHz; return via not required at this edge rate",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "F-0123456789",
+      "reason": "Exact finding accepted by review 2026-12-13"
+    },
+    {
+      "rule": "S06",
+      "reason": "Netclass neck at a connector pad, verified not a current path"
+    }
+  ]
+}

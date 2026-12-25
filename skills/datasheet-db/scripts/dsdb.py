@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Datasheet database: one SQLite index of every datasheet, grouped by category, full-text searchable,
+with cited facts and where each part is used.
+
+Home: $DSDB_HOME or ~/Datasheets  (datasheets.db, files/<Category>/<Sub>/..., INDEX.md)
+
+  dsdb.py init
+  dsdb.py import-dir DIR [--sources SOURCES.md] [--project NAME]   index PDFs in place (no copy)
+  dsdb.py add FILE [--mpn X --maker Y --lcsc C1 --url U --type datasheet --category "RF/Switch" --copy]
+  dsdb.py fetch C470892 [C...]                       LCSC code -> download, verify, file into the library
+  dsdb.py search "abs max 6 V LDO" [--category Power]     full text + part fields
+  dsdb.py show MPN|LCSC|doc-id                      part, docs, facts, usage
+  dsdb.py list [--category RF] [--unverified] [--uncategorized]
+  dsdb.py set-category DOC_ID "Power/LDO"           manual override (kept by later auto runs)
+  dsdb.py link DOC_ID --mpn X [--maker Y --lcsc C --package P]   (check the doc with `show DOC_ID` first)
+  dsdb.py unlink DOC_ID --mpn X
+  dsdb.py set-part DOC_ID --mpn X [--mpn Y] [--maker M --lcsc C]   replace the doc's part links (rechecks the text)
+  dsdb.py verify DOC_ID --how text|eye|no [--note ..]   eye = checked by looking at the page (drawing-only PDFs)
+  dsdb.py set-type DOC_ID "app note"                 datasheet / app note / register map / manual / schematic / drawing / compliance
+  dsdb.py reverify                                    recheck unverified docs against their linked parts
+  dsdb.py fact MPN PARAM VALUE --cite "SBVS310 §6.1" [--unit V --cond "..." --doc ID]
+  dsdb.py use MPN --project NAME --ref U2 [--note ...]
+  dsdb.py categorize [--all]                        auto-group (skips manual ones unless --all)
+  dsdb.py index                                     write INDEX.md grouped by category
+  dsdb.py stats
+"""
+import argparse, datetime, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.request
+
+HOME = os.path.expanduser(os.environ.get("DSDB_HOME", "~/Datasheets"))
+DB = os.path.join(HOME, "datasheets.db")
+UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
+
+SCHEMA = """
+create table if not exists docs(id integer primary key, sha256 text unique, path text, title text, doc_type text,
+  maker text, doc_number text, revision text, pages integer, source_url text, category text, cat_manual integer default 0,
+  verified integer default 0, notes text, added_at text);
+create table if not exists parts(id integer primary key, mpn text unique, maker text, lcsc text, category text,
+  package text, description text, lifecycle text);
+create table if not exists part_docs(part_id integer, doc_id integer, role text default 'datasheet', primary key(part_id, doc_id));
+create table if not exists facts(id integer primary key, part_id integer, doc_id integer, param text, value text, unit text,
+  cond text, cite text, added_at text);
+create table if not exists usage(part_id integer, project text, ref text, note text, primary key(part_id, project, ref));
+create virtual table if not exists fts using fts5(text, doc_id unindexed, tokenize='porter unicode61');
+"""
+
+# (category, keywords) - first match wins, so specific before general. Matched on filename + title + first pages.
+RULES = [
+ ("Docs/Schematic", r"\bschematic|sch_pdf|block diagram"),
+ ("Docs/Register map", r"register (list|map|description)"),
+ ("Docs/Application note", r"application note|\bapp(lication)?[- ]?note\b|\ban\d{2,4}\b"),
+ ("Docs/Reference manual", r"reference manual|technical reference|user manual|programming manual"),
+ ("Docs/Evidence", r"evidence"),
+ ("Memory/Flash & RAM", r"\bflash\b|sdram|psram|eeprom|\bfram\b|w25q|is42s|nor flash|nand"),
+ ("MCU/SoC & modules", r"esp32|stm32|rp2040|nrf52|\bmcu\b|microcontroller|wroom|cortex-m"),
+ ("RF/Transceiver", r"transceiver|bk4819|sx126|sx127|lora|cc1101|si4463|walkie|sa818|sa518|at1846"),
+ ("RF/Power amplifier", r"power amplifier|rd0\dmus|ra07|ra\d\dm|aft05|\bldmos\b|rf power (mosfet|transistor)"),
+ ("RF/LNA & gain block", r"low[- ]noise amplifier|\blna\b|gain block|mmic amplifier"),
+ ("RF/Switch", r"rf switch|spdt|sp3t|sp4t|pe42|pe4259|sky133|pin diode|bar64|antenna switch"),
+ ("RF/Filter, balun, coupler", r"saw filter|band[- ]?pass|low[- ]?pass filter|lfcn|balun|coupler|diplexer|splitter|power divider"),
+ ("RF/Detector & attenuator", r"log(arithmic)? (amp|detector)|ad8307|power detector|attenuator"),
+ ("RF/Antenna & RF connector", r"antenna|\bsma\b|u\.fl|ipex|mmcx|rf connector"),
+ ("Sensor/GNSS", r"gnss|\bgps\b|max-m10|neo-m|e108|ublox|u-blox"),
+ ("Sensor/IMU & environment", r"accelerometer|gyroscope|\bimu\b|bmi\d{3}|bme\d{3}|magnetometer|humidity sensor|pressure sensor"),
+ ("Power/Charger & battery", r"charger|charging|battery management|battery protection|fuel gauge|max1704|cw2015|bq2\d|tp4056|ip5\d|hy2120|dw01|ip23\d\d|ip53\d\d"),
+ ("Power/LDO", r"\bldo\b|low[- ]dropout|linear regulator|me6211|tlv7|ap2112"),
+ ("Power/DC-DC", r"buck|boost|dc[- ]dc|step[- ]down|step[- ]up|switching regulator|synchronous (buck|step)|tlv625|tps5\d|tps6"),
+ ("Power/Supervisor & reset", r"supervisor|watchdog|reset ic|voltage detector|voltage monitor"),
+ ("Power/Load switch & protection", r"load switch|efuse|ideal diode|power switch|tps229|overvoltage|reverse polarity"),
+ ("Protection/TVS & ESD", r"\btvs\b|esd protection|transient voltage|smaj|smbj|pesd|fuse|ptc"),
+ ("Audio/Amplifier & codec", r"audio (power )?amplifier|headphone|class[- ]?ab?\b|class[- ]d|lm48\d\d|codec|pam8\d|es8\d|max9\d|tlv320|speaker driver|microphone"),
+ ("Analog/Op-amp & comparator", r"op[- ]?amp|operational amplifier|comparator|current[- ]sense amplifier|\bina\d{3}"),
+ ("Analog/Switch & mux", r"analog switch|multiplexer|\bmux\b|tmux|74hc4\d"),
+ ("Analog/Data converter", r"\badc\b|\bdac\b|analog-to-digital|digital-to-analog"),
+ ("Interface/IO expander & keypad", r"i/?o expander|keypad|tca\d|pcf857|aw95"),
+ ("Interface/Level shift & logic", r"level (shift|translat)|logic gate|inverter|buffer|74lvc|74hc|sn74"),
+ ("Interface/USB & UART bridge", r"\busb\b|uart bridge|ch340|cp210|ft232"),
+ ("Display & UI/Display", r"display|lcd|oled|tft|st7789|ili9|ssd1"),
+ ("Display & UI/LED & driver", r"led driver|pt4115|\bleds?\b|kt 0603|chip led"),
+ ("Discrete/MOSFET", r"mosfet|\bao\d{4}|\bsi23\d|2n7002|field[- ]effect"),
+ ("Discrete/BJT", r"\bbjt\b|bipolar|npn|pnp|bc84\d|bc85\d|mmbt"),
+ ("Discrete/Diode", r"schottky|rectifier|zener|\bdiode\b|bat54|ss34|1n4148"),
+ ("Passive/Crystal & oscillator", r"crystal|oscillator|tcxo|xtal|\bppm\b"),
+ ("Passive/Inductor & ferrite", r"inductor|ferrite|bead|choke|coilcraft|lqw|swpa|blm\d|pspm"),
+ ("Passive/Capacitor", r"capacitor|mlcc|tantalum|electrolytic|\bc0g\b|\bx7r\b"),
+ ("Passive/Resistor", r"resistor|potentiometer|thick film|thin film|\brtt\d|ptfr|\brc\d{4}"),
+ ("Electromechanical/Connector", r"connector|header|socket|receptacle|jack|terminal|fpc|ffc|wire to board|type c|usb c|micro ?sd|battery holder|coin cell"),
+ ("Electromechanical/Switch & button", r"tactile|push ?button|encoder|slide switch|toggle switch|dip switch|skrw"),
+ ("Electromechanical/Audio transducer", r"speaker|buzzer|transducer"),
+]
+
+def now(): return datetime.datetime.now().isoformat(timespec="seconds")
+def con():
+    os.makedirs(HOME, exist_ok=True)
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row; c.executescript(SCHEMA); return c
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+def pdftext(path, last=None):
+    args = ["pdftotext", "-q", "-enc", "UTF-8"] + (["-l", str(last)] if last else []) + [path, "-"]
+    try: return subprocess.run(args, capture_output=True, text=True, timeout=120).stdout
+    except Exception: return ""
+def pdfinfo(path):
+    try: out = subprocess.run(["pdfinfo", path], capture_output=True, text=True, timeout=30).stdout
+    except Exception: return {}
+    return {k.strip(): v.strip() for k, v in (l.split(":", 1) for l in out.splitlines() if ":" in l)}
+
+DOC_ONLY_IN_NAME = {"Docs/Schematic", "Docs/Evidence"}
+
+def classify(name, text, hint=""):
+    """Score each category: a hit in the file name/title or hint counts 5, in the first page 1.
+    The first page is where a datasheet says what the part is; later pages mention everything."""
+    head = re.sub(r"[_\-]+", " ", f"{name} {hint}").lower()
+    fname = re.sub(r"[_\-]+", " ", name).lower()
+    page1 = (text.split("\f", 1)[0] if text else "")[:3000].lower()
+    best, score = None, 0
+    for i, (cat, rx) in enumerate(RULES):
+        s = (20 if cat in DOC_ONLY_IN_NAME else 5) * len(re.findall(rx, fname if cat in DOC_ONLY_IN_NAME else head))
+        if cat not in DOC_ONLY_IN_NAME:      # the title block says what the part is; the rest only hints
+            s += 3 * min(len(re.findall(rx, page1[:500])), 2) + min(len(re.findall(rx, page1[500:])), 2)
+        if s > score: best, score = cat, s       # ties keep the earlier (more specific) rule
+    return best
+
+def doc_type(name, text):
+    c = classify(name, text) or ""
+    return {"Docs/Schematic": "schematic", "Docs/Register map": "register map", "Docs/Application note": "app note",
+            "Docs/Reference manual": "manual", "Docs/Evidence": "evidence"}.get(c, "datasheet")
+
+def parse_sources(path):
+    """SOURCES.md rows: | [file.pdf](file.pdf) | source ... | ... -> {filename: (row text, first url)}"""
+    out = {}
+    if not path or not os.path.exists(path): return out
+    for line in open(path, encoding="utf-8"):
+        m = re.match(r"\|\s*\[([^\]]+\.pdf)\]\(([^)]+)\)\s*\|(.*)", line)
+        if m:
+            urls = re.findall(r"\((https?://[^)\s]+)\)", m.group(3))
+            out[os.path.basename(m.group(2))] = (re.sub(r"\s+", " ", m.group(3))[:600], urls[0] if urls else None)
+    return out
+
+def add_file(c, path, mpn=None, maker=None, lcsc=None, url=None, dtype=None, category=None, notes=None, project=None, verified=None):
+    path = os.path.abspath(path)
+    h = sha(path)
+    row = c.execute("select id from docs where sha256=?", (h,)).fetchone()
+    info = pdfinfo(path)
+    text = pdftext(path)
+    first = text[:20000]
+    title = (info.get("Title") or "").strip() or os.path.splitext(os.path.basename(path))[0]
+    cat = category or classify(os.path.basename(path), first, (notes or "") + " " + (mpn or ""))
+    if row:
+        did = row["id"]
+        c.execute("update docs set path=coalesce(path,?), source_url=coalesce(source_url,?), notes=coalesce(notes,?) where id=?",
+                  (path, url, notes, did))
+    else:
+        ver = verified if verified is not None else int(bool(mpn and text_names(text, mpn)))
+        cur = c.execute("insert into docs(sha256,path,title,doc_type,maker,pages,source_url,category,cat_manual,verified,notes,added_at)"
+                        " values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (h, path, title[:200], dtype or doc_type(os.path.basename(path), first), maker,
+                         int(info.get("Pages", "0") or 0), url, cat, int(bool(category)), ver, notes, now()))
+        did = cur.lastrowid
+        c.execute("insert into fts(text, doc_id) values(?,?)", (text, did))
+    if mpn:
+        pid = upsert_part(c, mpn, maker, lcsc, category=cat)
+        c.execute("insert or ignore into part_docs(part_id, doc_id) values(?,?)", (pid, did))
+        if project: pass
+    return did
+
+def upsert_part(c, mpn, maker=None, lcsc=None, category=None, package=None, description=None, lifecycle=None):
+    r = c.execute("select id from parts where mpn=?", (mpn,)).fetchone()
+    if r:
+        c.execute("update parts set maker=coalesce(maker,?), lcsc=coalesce(lcsc,?), category=coalesce(category,?),"
+                  " package=coalesce(package,?), description=coalesce(description,?), lifecycle=coalesce(?,lifecycle) where id=?",
+                  (maker, lcsc, category, package, description, lifecycle, r["id"]))
+        return r["id"]
+    return c.execute("insert into parts(mpn,maker,lcsc,category,package,description,lifecycle) values(?,?,?,?,?,?,?)",
+                     (mpn, maker, lcsc, category, package, description, lifecycle)).lastrowid
+
+def guess_mpn(fname, note):
+    stem = os.path.splitext(fname)[0]
+    if re.fullmatch(r"[0-9a-f]{32}|C\d+", stem):          # hashed or LCSC-code names: take from the SOURCES row
+        m = re.search(r"`([A-Z0-9][A-Z0-9.\-_/+]{3,})`", note or "") or re.search(r"\b([A-Z]{2,}[0-9][A-Z0-9\-]{2,})\b", note or "")
+        return m.group(1) if m else None
+    parts = stem.split("-", 1)
+    return parts[1] if len(parts) == 2 and parts[0][:1].isupper() and not parts[0][-1:].isdigit() else stem
+
+def mpn_from_text(text):
+    head = (text or "")[:1500]
+    m = re.search(r"\b([A-Z]{2,}[0-9]{2,}[A-Z0-9]*)\b", head)
+    return m.group(1) if m else None
+
+def cmd_import(c, a):
+    src = parse_sources(a.sources or os.path.join(a.dir, "SOURCES.md"))
+    n = 0
+    for root, _, files in os.walk(a.dir):
+        for f in sorted(files):
+            if not f.lower().endswith(".pdf"): continue
+            note, url = src.get(f, (None, None))
+            maker = f.split("-", 1)[0] if "-" in f and f[0].isupper() and not re.match(r"[0-9a-f]{32}", f) else None
+            mpn = guess_mpn(f, note)
+            if not mpn: mpn = mpn_from_text(pdftext(os.path.join(root, f), 1))
+            add_file(c, os.path.join(root, f), mpn=mpn, maker=maker, url=url, notes=note)
+            n += 1
+            if n % 25 == 0: c.commit(); print(f"  {n} files", flush=True)
+    c.commit(); print(f"indexed {n} PDFs from {a.dir}")
+
+def lcsc_detail(code):
+    req = urllib.request.Request(f"https://wmsc.lcsc.com/ftps/wm/product/detail?productCode={code}", headers=UA)
+    return json.loads(urllib.request.urlopen(req, timeout=30).read()).get("result") or {}
+
+def cmd_fetch(c, a):
+    ask = []
+    for code in a.codes:
+        r = lcsc_detail(code); time.sleep(0.4)
+        mpn, maker, url = r.get("productModel"), r.get("brandNameEn"), r.get("pdfUrl")
+        cat_hint = f"{r.get('parentCatalogName','')} {r.get('catalogName','')} {r.get('productIntroEn','')}"
+        if not url: ask.append((code, mpn, maker, None, "no datasheet link at LCSC")); continue
+        tmp = os.path.join(HOME, ".tmp.pdf")
+        try:
+            data = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
+            open(tmp, "wb").write(data)
+        except Exception as e:
+            ask.append((code, mpn, maker, url, str(e)[:80])); continue
+        if not data.startswith(b"%PDF-"): ask.append((code, mpn, maker, url, "not a PDF")); continue
+        text = pdftext(tmp, 3)
+        cat = classify(mpn or "", text, cat_hint) or "Uncategorized"
+        dest_dir = os.path.join(HOME, "files", *cat.split("/"))
+        os.makedirs(dest_dir, exist_ok=True)
+        dest = os.path.join(dest_dir, re.sub(r"[^A-Za-z0-9._-]+", "-", f"{maker or 'x'}-{mpn or code}").strip("-") + ".pdf")
+        shutil.move(tmp, dest)
+        did = add_file(c, dest, mpn=mpn, maker=maker, lcsc=code, url=url, category=None)
+        c.execute("update docs set category=? where id=? and cat_manual=0", (cat, did))
+        upsert_part(c, mpn, maker, code, cat, r.get("encapStandard"), r.get("productIntroEn"), r.get("productCycle"))
+        v = c.execute("select verified, category from docs where id=?", (did,)).fetchone()
+        print(f"doc {did}: {maker} {mpn} -> {cat}  verified={v['verified']}")
+        if not v["verified"]: ask.append((code, mpn, maker, url, "text does not name the part: check it"))
+    c.commit()
+    if ask:
+        print("\nASK THE USER for these (download in a browser, then: dsdb.py add FILE --mpn ... --lcsc ...):")
+        for code, mpn, maker, url, why in ask: print(f"  {code} {maker or ''} {mpn or ''}: {url or 'search the maker site'}  [{why}]")
+        sys.exit(2)
+
+def stems(mpn):
+    """Spellings a datasheet may use for an MPN: TLV74333PDBVR -> TLV74333PDBVR, TLV74333P, TLV743; series names too."""
+    m = re.sub(r"[\s+]", "", (mpn or "").upper())
+    out = {m}
+    for rx in (r"[A-Z]*\d+[A-Z]?", r"[A-Z]+\d{1,3}", r"[A-Z]{2,}\d*-?[A-Z0-9]{2,4}", r"[A-Z]{3,}"):
+        a = re.match(rx, m)
+        if a and len(a.group(0)) >= 3: out.add(a.group(0))
+    return [x for x in out if len(x) >= 3]
+
+def text_names(text, mpn):
+    flat = re.sub(r"[\s\-_]", "", (text or "")[:200000].upper())
+    return any(re.sub(r"[\-_]", "", x) in flat for x in stems(mpn))
+
+def drop_orphans(c):
+    c.execute("delete from parts where id not in (select part_id from part_docs) and id not in (select part_id from facts)"
+              " and id not in (select part_id from usage)")
+
+def find_part(c, key):
+    return c.execute("select * from parts where mpn=? or lcsc=? or mpn like ?", (key, key.upper(), key + "%")).fetchone()
+
+def cmd_show(c, a):
+    p = c.execute("select * from parts where mpn=? or lcsc=?", (a.key, a.key.upper())).fetchone()
+    if not p:
+        many = c.execute("select * from parts where mpn like ? or mpn like ?", (a.key + "%", "%" + a.key + "%")).fetchall()
+        if len(many) > 1:
+            print(f"{len(many)} parts match {a.key}: " + ", ".join(m["mpn"] for m in many[:20]) + "  (show one by exact MPN)")
+        p = many[0] if many else None
+    docs = []
+    if p:
+        print(f"{p['mpn']}  maker={p['maker']} lcsc={p['lcsc']} category={p['category']} package={p['package']} lifecycle={p['lifecycle']}")
+        docs = c.execute("select d.* from docs d join part_docs pd on pd.doc_id=d.id where pd.part_id=?", (p["id"],)).fetchall()
+        for f in c.execute("select f.*, d.title from facts f left join docs d on d.id=f.doc_id where part_id=?", (p["id"],)):
+            print(f"  fact {f['param']} = {f['value']}{f['unit'] or ''} {('['+f['cond']+']') if f['cond'] else ''}  ({f['cite']})")
+        for u in c.execute("select * from usage where part_id=?", (p["id"],)):
+            print(f"  used in {u['project']} {u['ref']} {u['note'] or ''}")
+    elif a.key.isdigit():
+        docs = c.execute("select * from docs where id=?", (int(a.key),)).fetchall()
+    for d in docs:
+        print(f"  doc {d['id']} [{d['category']}] {d['doc_type']} {d['pages']}p verified={d['verified']} {d['path']}")
+        if d["source_url"]: print(f"      source {d['source_url']}")
+    if not p and not docs: print("not found"); sys.exit(1)
+
+def cmd_search(c, a):
+    q = " ".join(f'"{w}"' if re.search(r"\W", w) else w for w in a.query.split())
+    sql = ("select d.id, d.category, d.title, d.path, snippet(fts, 0, '[', ']', ' … ', 12) s from fts join docs d on d.id=fts.doc_id"
+           " where fts match ?" + (" and d.category like ?" if a.category else "") + " order by rank limit ?")
+    args = [q] + ([a.category + "%"] if a.category else []) + [a.limit]
+    for r in c.execute(sql, args):
+        print(f"doc {r['id']} [{r['category']}] {os.path.basename(r['path'])}\n    {r['s'].replace(chr(10), ' ')}")
+    for p in c.execute("select * from parts where mpn like ? or description like ?", (f"%{a.query}%", f"%{a.query}%")):
+        print(f"part {p['mpn']} [{p['category']}] {p['lcsc'] or ''} {p['description'] or ''}")
+
+def cmd_list(c, a):
+    sql = "select * from docs where 1=1"; args = []
+    if a.category: sql += " and category like ?"; args.append(a.category + "%")
+    if a.unverified: sql += " and verified=0"
+    if a.uncategorized: sql += " and category is null"
+    for d in c.execute(sql + " order by category, title", args):
+        print(f"{d['id']:>4} [{d['category'] or '-'}] {d['doc_type']:<10} {d['pages'] or '?':>3}p v{d['verified']} {os.path.basename(d['path'])}")
+
+def cmd_categorize(c, a):
+    n = 0
+    for d in c.execute("select d.id, d.path, d.notes, d.cat_manual, f.text from docs d join fts f on f.doc_id=d.id").fetchall():
+        if d["cat_manual"] and not a.all: continue
+        cat = classify(os.path.basename(d["path"] or ""), d["text"] or "", d["notes"] or "")
+        c.execute("update docs set category=?, doc_type=? where id=?", (cat, doc_type(os.path.basename(d["path"] or ""), d["text"] or ""), d["id"])); n += 1
+    c.execute("update parts set category=(select d.category from docs d join part_docs pd on pd.doc_id=d.id where pd.part_id=parts.id limit 1)")
+    c.commit(); print(f"categorized {n} docs")
+
+def cmd_index(c, a):
+    rows = c.execute("select d.*, group_concat(p.mpn, ', ') mpns from docs d left join part_docs pd on pd.doc_id=d.id"
+                     " left join parts p on p.id=pd.part_id group by d.id order by coalesce(d.category,'~'), d.title").fetchall()
+    out = [f"# Datasheet library\n\n{len(rows)} documents. Generated {now()} by dsdb.py; do not edit by hand.\n"]
+    cur = None
+    for d in rows:
+        cat = d["category"] or "Uncategorized"
+        if cat != cur:
+            out.append(f"\n## {cat}\n\n| Doc | Part(s) | Type | Pages | Verified | File |\n|---|---|---|---|---|---|"); cur = cat
+        out.append(f"| {d['id']} | {d['mpns'] or ''} | {d['doc_type']} | {d['pages'] or ''} | {['no', 'yes', 'by eye'][d['verified'] or 0]} | "
+                   f"[{os.path.basename(d['path'])}]({d['path'].replace(' ', '%20')}) |")
+    open(os.path.join(HOME, "INDEX.md"), "w").write("\n".join(out) + "\n"); print(os.path.join(HOME, "INDEX.md"))
+
+def main():
+    ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
+    sp.add_parser("init"); sp.add_parser("stats"); sp.add_parser("index")
+    p = sp.add_parser("import-dir"); p.add_argument("dir"); p.add_argument("--sources"); p.add_argument("--project")
+    p = sp.add_parser("add"); p.add_argument("file")
+    for k in ("mpn", "maker", "lcsc", "url", "type", "category", "notes"): p.add_argument("--" + k)
+    p.add_argument("--copy", action="store_true")
+    p = sp.add_parser("fetch"); p.add_argument("codes", nargs="+")
+    p = sp.add_parser("search"); p.add_argument("query"); p.add_argument("--category"); p.add_argument("--limit", type=int, default=10)
+    p = sp.add_parser("show"); p.add_argument("key")
+    p = sp.add_parser("list"); p.add_argument("--category"); p.add_argument("--unverified", action="store_true"); p.add_argument("--uncategorized", action="store_true")
+    p = sp.add_parser("set-category"); p.add_argument("doc_id", type=int); p.add_argument("category")
+    p = sp.add_parser("link"); p.add_argument("doc_id", type=int); p.add_argument("--mpn", required=True)
+    for k in ("maker", "lcsc", "package"): p.add_argument("--" + k)
+    p = sp.add_parser("set-part"); p.add_argument("doc_id", type=int); p.add_argument("--mpn", required=True, action="append")
+    p.add_argument("--maker"); p.add_argument("--lcsc")
+    p = sp.add_parser("verify"); p.add_argument("doc_id", type=int); p.add_argument("--how", choices=["text", "eye", "no"], required=True)
+    p.add_argument("--note")
+    p = sp.add_parser("set-type"); p.add_argument("doc_id", type=int); p.add_argument("type")
+    sp.add_parser("reverify")
+    p = sp.add_parser("unlink"); p.add_argument("doc_id", type=int); p.add_argument("--mpn", required=True)
+    p = sp.add_parser("fact"); p.add_argument("mpn"); p.add_argument("param"); p.add_argument("value")
+    p.add_argument("--cite", required=True); p.add_argument("--unit"); p.add_argument("--cond"); p.add_argument("--doc", type=int)
+    p = sp.add_parser("use"); p.add_argument("mpn"); p.add_argument("--project", required=True); p.add_argument("--ref", required=True); p.add_argument("--note")
+    p = sp.add_parser("categorize"); p.add_argument("--all", action="store_true")
+    a = ap.parse_args(); c = con()
+    if a.cmd == "init": print(DB)
+    elif a.cmd == "import-dir": cmd_import(c, a)
+    elif a.cmd == "add":
+        f = a.file
+        if a.copy:
+            cat = a.category or "Uncategorized"; d = os.path.join(HOME, "files", *cat.split("/")); os.makedirs(d, exist_ok=True)
+            f = shutil.copy2(f, os.path.join(d, os.path.basename(f)))
+        did = add_file(c, f, a.mpn, a.maker, a.lcsc, a.url, a.type, a.category, a.notes); c.commit()
+        print(f"doc {did}", dict(c.execute("select category, verified, pages from docs where id=?", (did,)).fetchone()))
+    elif a.cmd == "fetch": cmd_fetch(c, a)
+    elif a.cmd == "search": cmd_search(c, a)
+    elif a.cmd == "show": cmd_show(c, a)
+    elif a.cmd == "list": cmd_list(c, a)
+    elif a.cmd == "set-category": c.execute("update docs set category=?, cat_manual=1 where id=?", (a.category, a.doc_id)); c.commit()
+    elif a.cmd == "link":
+        d = c.execute("select path from docs where id=?", (a.doc_id,)).fetchone() or sys.exit(f"no doc {a.doc_id}")
+        print(f"linking {a.mpn} -> {os.path.basename(d['path'])}")
+        pid = upsert_part(c, a.mpn, a.maker, a.lcsc, package=a.package)
+        c.execute("insert or ignore into part_docs(part_id, doc_id) values(?,?)", (pid, a.doc_id)); c.commit()
+    elif a.cmd == "set-part":
+        d = c.execute("select d.path, f.text from docs d join fts f on f.doc_id=d.id where d.id=?", (a.doc_id,)).fetchone() or sys.exit(f"no doc {a.doc_id}")
+        c.execute("delete from part_docs where doc_id=?", (a.doc_id,))
+        cat = c.execute("select category from docs where id=?", (a.doc_id,)).fetchone()[0]
+        for m in a.mpn:
+            pid = upsert_part(c, m, a.maker, a.lcsc, category=cat)
+            c.execute("insert or ignore into part_docs(part_id, doc_id) values(?,?)", (pid, a.doc_id))
+        c.execute("update docs set maker=coalesce(?, maker) where id=?", (a.maker, a.doc_id))
+        ok = any(text_names(d["text"], m) for m in a.mpn)
+        if ok: c.execute("update docs set verified=1 where id=? and verified=0", (a.doc_id,))
+        drop_orphans(c); c.commit()
+        print(f"doc {a.doc_id} {os.path.basename(d['path'])} -> {', '.join(a.mpn)}  text names it: {ok}")
+    elif a.cmd == "verify":
+        v = {"text": 1, "eye": 2, "no": 0}[a.how]
+        c.execute("update docs set verified=?, notes=trim(coalesce(notes,'') || ' ' || coalesce(?,'')) where id=?", (v, a.note, a.doc_id)); c.commit()
+    elif a.cmd == "set-type":
+        c.execute("update docs set doc_type=? where id=?", (a.type, a.doc_id)); c.commit()
+    elif a.cmd == "reverify":
+        n = 0
+        for d in c.execute("select d.id, f.text from docs d join fts f on f.doc_id=d.id where d.verified=0").fetchall():
+            ms = [r[0] for r in c.execute("select p.mpn from parts p join part_docs pd on pd.part_id=p.id where pd.doc_id=?", (d["id"],))]
+            if any(text_names(d["text"], m) for m in ms): c.execute("update docs set verified=1 where id=?", (d["id"],)); n += 1
+        c.commit(); print(f"{n} docs now verified by text")
+    elif a.cmd == "unlink":
+        p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}")
+        c.execute("delete from part_docs where part_id=? and doc_id=?", (p["id"], a.doc_id)); c.commit()
+    elif a.cmd == "fact":
+        p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}: link a datasheet first")
+        doc = a.doc or (c.execute("select doc_id from part_docs where part_id=? limit 1", (p["id"],)).fetchone() or [None])[0]
+        c.execute("insert into facts(part_id,doc_id,param,value,unit,cond,cite,added_at) values(?,?,?,?,?,?,?,?)",
+                  (p["id"], doc, a.param, a.value, a.unit, a.cond, a.cite, now())); c.commit()
+    elif a.cmd == "use":
+        p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}")
+        c.execute("insert or replace into usage values(?,?,?,?)", (p["id"], a.project, a.ref, a.note)); c.commit()
+    elif a.cmd == "categorize": cmd_categorize(c, a)
+    elif a.cmd == "index": cmd_index(c, a)
+    elif a.cmd == "stats":
+        print(dict(c.execute("select count(*) docs, sum(verified=1) verified_text, sum(verified=2) verified_eye, sum(verified=0) unverified, sum(category is null) uncategorized from docs").fetchone()),
+              dict(c.execute("select count(*) parts from parts").fetchone()), dict(c.execute("select count(*) facts from facts").fetchone()))
+        for r in c.execute("select coalesce(category,'(none)') k, count(*) n from docs group by k order by n desc"): print(f"  {r['n']:>4} {r['k']}")
+
+if __name__ == "__main__":
+    main()

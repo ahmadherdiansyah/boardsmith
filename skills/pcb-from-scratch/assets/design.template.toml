@@ -1,0 +1,80 @@
+# Project record for pcb-from-scratch. The next session starts from this file.
+# A number whose `source` is empty counts as UNVERIFIED.
+
+[project]
+name = ""
+cad = "kicad"          # kicad | easyeda
+router = ""            # chosen at stage 5: user | claude | split. Never an autorouter.
+router_split = ""      # with "split": which nets are whose
+
+[requirements]
+function = ""          # one sentence: what the board does
+power_input = ""       # connector, voltage range, available current
+size_mm = ""           # outline, height limit, mounting holes
+environment = ""       # temperature, enclosure, water
+quantity = ""
+budget = ""
+fab = ""               # fab and assembly house, layer count
+deadline = ""
+must_not = []          # e.g. "no BGA", "no parts under 0603"
+
+# Power tree. kind: source | ldo | switch | buck | boost
+# buck and boost need efficiency (0-1) at the real load; ldo may give dropout_v.
+#[[rail]]
+#name = "VBUS"
+#kind = "source"
+#volts = 5.0
+#limit_ma = 500
+#source = ""           # datasheet page or measurement
+#
+#[[rail]]
+#name = "3V3"
+#kind = "ldo"
+#from = "VBUS"
+#volts = 3.3
+#dropout_v = 0.4
+#limit_ma = 600
+#source = ""
+
+#[[load]]
+#name = "MCU, radio transmitting"
+#rail = "3V3"
+#max_ma = 350          # peak, not average
+#source = ""
+
+#[[pin]]
+#part = "U1"
+#pin = "IO8"
+#net = "I2C_SDA"
+#note = ""             # strapping, boot state, input-only, ADC limits
+#source = ""
+
+#[[decision]]
+#date = ""
+#stage = 2
+#what = ""
+#why = ""
+#source = ""
+
+# done = date finished. approved = date and the user's own words. Clear `approved` when
+# something that approval covered changes; later stages are then held until it is given again.
+[stage.1]
+done = ""
+[stage.2]
+done = ""
+approved = ""
+[stage.3]
+done = ""
+[stage.4]
+done = ""
+approved = ""
+[stage.5]
+done = ""
+approved = ""
+[stage.6]
+done = ""
+[stage.7]
+done = ""
+approved = ""
+[stage.8]
+done = ""

@@ -1,0 +1,246 @@
+{
+  "$comment": "Generic defaults for pcb_judge.py. Each threshold is explained and sourced in evidence.json. Net patterns are guesses from names: a project should pass its own --rules file (see .pcb-judge/profile.md).",
+  "thresholds": {
+    "edge_clearance_mm": 0.25,
+    "edge_clearance_min_mm": 0.2,
+    "min_drill_mm": 0.2,
+    "min_drill_hard_mm": 0.15,
+    "min_annular_mm": 0.125,
+    "pad_ring_mm": 0.2,
+    "aspect_ratio": 8.0,
+    "aspect_ratio_max": 10.0,
+    "fine_track_mm": 0.127,
+    "heavy_copper_track_mm": 0.178,
+    "test_point_mm": 0.89,
+    "test_point_top_mm": 1.02,
+    "test_point_good_mm": 1.27,
+    "probe_clearance_mm": 2.54,
+    "screw_clearance_mm": 0.5,
+    "reference_cap_mm": 5.0,
+    "plane_margin_mm": 2.29,
+    "decoupling_good_mm": 5.0,
+    "decoupling_mm": 10.0,
+    "delta_t_c": 10.0,
+    "via_plating_um": 18.0,
+    "parallel_gap_mm": 25.0,
+    "parallel_close_mm": 2.54,
+    "parallel_len_mm": 10.0,
+    "gnd_coverage_min": 0.45,
+    "rf_plane_min": 0.95,
+    "rf_parallel_mm": 5.0,
+    "spacing_heights": 3.0,
+    "spacing_mm": 0.762,
+    "crosstalk_len_mm": 10.0,
+    "return_via_radius_mm": 5.08,
+    "pair_skew_mm": 1.27,
+    "pair_skew_usb2_mm": 3.81,
+    "diff_pair_gap_uniformity": 1.5,
+    "pair_fanout_mm": 3.0,
+    "stub_mm_gbps": 7.62,
+    "silk_pad_overlap_mm2": 0.05
+  },
+  "rf": {
+    "netclasses": [
+      "RF"
+    ],
+    "patterns": [
+      "^RF_",
+      "^ANT_",
+      "_ANT$",
+      "GPS_RF",
+      "PA_OUT"
+    ],
+    "antenna_patterns": [
+      "ANT",
+      "WIFI",
+      "BLE"
+    ],
+    "path_patterns": [
+      "^RF_",
+      "^ANT_",
+      "_ANT$",
+      "GPS_RF",
+      "PA_OUT"
+    ],
+    "control_patterns": [
+      "_SW$",
+      "_EN$",
+      "ENABLE",
+      "_BIAS",
+      "^RXC$",
+      "^TXC$",
+      "^PD_",
+      "_PD$",
+      "PTT",
+      "RFSW",
+      "_HL$",
+      "_SQ$",
+      "_SEL",
+      "_CTR?L",
+      "_DET",
+      "UART",
+      "_LED",
+      "V(DD|CC)",
+      "_PWR"
+    ],
+    "launch_radius_mm": 2,
+    "connector_component_mm": 10,
+    "tx_patterns": [
+      "^PA_",
+      "PA_OUT",
+      "_TX$",
+      "^TX_",
+      "RF_DRV"
+    ],
+    "rx_patterns": [
+      "_RX$",
+      "^RX_",
+      "LNA",
+      "GPS_RF"
+    ],
+    "isolation_len_mm": 2,
+    "shunt_gnd_via_mm": 1.5,
+    "max_freq_mhz": null
+  },
+  "power": {
+    "netclasses": [
+      "Power",
+      "PA_Power"
+    ],
+    "patterns": [
+      "^\\d+V\\d*(_|$)",
+      "^(?!(EN|PG|PGOOD|ADC|SNS|SENSE|DET|SEL|FB)_).*_\\d+V\\d*$",
+      "^VBUS",
+      "^VBAT",
+      "^PACK",
+      "^-?BATT",
+      "^BAT\\+?$",
+      "^PA_DRAIN",
+      "^VIN$",
+      "^VSYS",
+      "^[AD]?VDD",
+      "^[AD]?VCC"
+    ],
+    "current_a": {},
+    "exclude_patterns": [
+      "_EN$",
+      "_NTC$",
+      "_FB$",
+      "_SENSE$",
+      "_STAT$",
+      "_PG$",
+      "_CS$",
+      "_INT$",
+      "_ONOFF$",
+      "RST$",
+      "PPS$",
+      "ISET",
+      "CHG_FAST",
+      "TR_SW$"
+    ],
+    "feedback_patterns": [
+      "(^|_|-)V?FB\\d*\\)?$",
+      "FEEDBACK"
+    ],
+    "switch_patterns": [
+      "(^|_|-)(SW|LX|PHASE)\\d*\\)?$"
+    ],
+    "return_patterns": [
+      "^(BAT\\w*|CELL\\w*|PACK\\w*|[BP])[_-]?(N|NEG|MINUS)$",
+      "^(BAT\\w*|CELL\\w*|PACK\\w*|[BP])-$"
+    ]
+  },
+  "signal": {
+    "clock_patterns": [
+      "SCK",
+      "CLK",
+      "SYNC"
+    ],
+    "high_speed_patterns": [
+      "USB_",
+      "SD_",
+      "SCK",
+      "CLK",
+      "I2S",
+      "SPI"
+    ],
+    "usb_pairs": [
+      [
+        "USB_DP",
+        "USB_DM"
+      ],
+      [
+        "USB_D+",
+        "USB_D-"
+      ],
+      [
+        "D+",
+        "D-"
+      ]
+    ],
+    "series_termination_patterns": [
+      "SCK",
+      "CLK"
+    ],
+    "diff_targets": {
+      "USB_": 90,
+      "PCIE": 100
+    },
+    "stub_patterns": [
+      "SERDES",
+      "PCIE",
+      "USB3",
+      "HDMI",
+      "MIPI",
+      "DDR",
+      "JESD"
+    ],
+    "matched_groups": [],
+    "diff_pair_patterns": [
+      "USB",
+      "ETH",
+      "MDI",
+      "TRD",
+      "T[XR]",
+      "RX",
+      "LVDS",
+      "MIPI",
+      "CSI",
+      "DSI",
+      "HDMI",
+      "TMDS",
+      "PCIE",
+      "SATA",
+      "SGMII",
+      "DQS",
+      "CLK",
+      "(^|_)D[PM+-]"
+    ],
+    "exclude_patterns": [
+      "VBUS",
+      "CC[12]$",
+      "PGOOD",
+      "_PG$",
+      "_EN$",
+      "_DET$",
+      "_CD$",
+      "_ID$",
+      "_RST",
+      "_PWR"
+    ],
+    "bit_rates": {}
+  },
+  "drc": {
+    "enabled": true,
+    "max_samples": 3
+  },
+  "crystal_esd": {
+    "crystal_pattern": "CRYSTAL|XTAL|MHZ|32\\.768",
+    "tvs_pattern": "TVS|PESD|ESD|USBLC|TPD|SM[ABCD]J|ESDA|RCLAMP"
+  },
+  "placement": {
+    "net_span_ratio": 0.6,
+    "hot_refs": [],
+    "sensitive_refs": []
+  }
+}

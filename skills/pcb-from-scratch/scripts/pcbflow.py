@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Keep the record of a from-scratch PCB project honest. Python 3.11+, standard library only.
+
+    pcbflow.py init DIR      create DIR/design.toml from the template (never overwrites)
+    pcbflow.py status DIR    current stage; exit 1 if work ran past a missing approval
+    pcbflow.py power DIR     rail currents summed back to the source; exit 1 over a limit
+    pcbflow.py audit DIR     look for autorouter files; exit 1 if any
+
+Exit 2 = the record cannot be used as written.
+"""
+import os, shutil, sys
+
+try:
+    import tomllib
+except ImportError:
+    sys.exit("error: needs Python 3.11 or newer (KiCad's bundled Python is too old; use python3)")
+
+STAGES = {1: "requirements", 2: "architecture", 3: "parts", 4: "schematic", 5: "layout preparation",
+          6: "routing", 7: "checks", 8: "release"}
+GATED = (2, 4, 5, 7)
+ROUTERS = ("user", "claude", "split")
+
+
+def die(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def load(folder):
+    path = os.path.join(folder, "design.toml")
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except OSError as e:
+        die(f"cannot read {path}: {e.strerror}. Start one with: pcbflow.py init {folder}")
+    except tomllib.TOMLDecodeError as e:
+        die(f"design.toml is not valid TOML: {e}")
+
+
+def init(folder):
+    dst = os.path.join(folder, "design.toml")
+    if os.path.exists(dst):
+        die(f"{dst} already exists; continue from it instead")
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "design.template.toml"), dst)
+    print(f"created {dst}")
+    return 0
+
+
+def status(folder):
+    d = load(folder)
+    st = d.get("stage", {})
+    done = {n for n in STAGES if st.get(str(n), {}).get("done")}
+    approved = {n for n in GATED if st.get(str(n), {}).get("approved")}
+    bad = []
+    for n in sorted(done):
+        for earlier in range(1, n):
+            if earlier not in done:
+                bad.append(f"stage {n} is done but stage {earlier} is not done")
+            elif earlier in GATED and earlier not in approved:
+                bad.append(f"stage {n} is done but stage {earlier} is not approved")
+    bad += [f"stage {n} is approved but not done" for n in sorted(approved - done)]
+    router = d.get("project", {}).get("router", "")
+    if 5 in approved and router not in ROUTERS:
+        bad.append(f"router is {router!r}; stage 5 approval must choose one of {', '.join(ROUTERS)}")
+    for n, name in STAGES.items():
+        mark = "done" if n in done else "-"
+        print(f"  {n} {name:<20}{mark:<6}" + ("" if n not in GATED else "approved" if n in approved else "needs approval"))
+    for b in bad:
+        print("HOLD: " + b)
+    waiting = [n for n in GATED if n in done and n not in approved]
+    todo = [n for n in STAGES if n not in done]
+    if waiting:
+        print(f"now: waiting for approval of stage {waiting[0]} ({STAGES[waiting[0]]})")
+    elif todo:
+        print(f"now: stage {todo[0]} ({STAGES[todo[0]]})")
+    else:
+        print("all stages done")
+    return 1 if bad else 0
+
+
+def number(item, key, where):
+    v = item.get(key)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+        die(f"{where}: {key} must be a number of 0 or more, got {v!r}")
+    return float(v)
+
+
+def power(folder):
+    d = load(folder)
+    rails = {}
+    for r in d.get("rail", []):
+        if not r.get("name") or r["name"] in rails:
+            die(f"rail name missing or repeated: {r.get('name')!r}")
+        rails[r["name"]] = r
+    if not rails:
+        die("no [[rail]] in design.toml")
+    children, own, unverified = {n: [] for n in rails}, dict.fromkeys(rails, 0.0), []
+    for n, r in rails.items():
+        kind, where = r.get("kind"), f"rail {n}"
+        if kind not in ("source", "ldo", "switch", "buck", "boost"):
+            die(f"{where}: unknown kind {kind!r}")
+        if number(r, "volts", where) == 0:
+            die(f"{where}: volts must be above 0")
+        if not r.get("source"):
+            unverified.append(where)
+        if kind == "source":
+            continue
+        if r.get("from") not in rails:
+            die(f"{where}: comes from {r.get('from')!r}, which is not a rail")
+        children[r["from"]].append(n)
+        if kind in ("buck", "boost") and not 0 < number(r, "efficiency", where) <= 1:
+            die(f"{where}: efficiency must be between 0 and 1")
+    for n in rails:
+        seen, at = set(), n
+        while rails[at]["kind"] != "source":
+            if at in seen:
+                die(f"rail {n} is in a loop: it never reaches a source")
+            seen.add(at)
+            at = rails[at]["from"]
+    for x in d.get("load", []):
+        where = f"load {x.get('name')!r}"
+        if x.get("rail") not in rails:
+            die(f"{where}: rail {x.get('rail')!r} does not exist")
+        own[x["rail"]] += number(x, "max_ma", where)
+        if not x.get("source"):
+            unverified.append(where)
+
+    out, inp, loss, notes = {}, {}, {}, []
+
+    def solve(n):
+        r = rails[n]
+        for c in children[n]:
+            solve(c)
+        i = out[n] = own[n] + sum(inp[c] for c in children[n])
+        if r["kind"] == "source":
+            return
+        vin, vout = float(rails[r["from"]]["volts"]), float(r["volts"])
+        if r["kind"] in ("ldo", "switch"):
+            if r["kind"] == "ldo" and vin <= vout:
+                die(f"rail {n}: an LDO cannot make {vout} V from {vin} V")
+            if vin - vout < r.get("dropout_v", 0):
+                notes.append(f"DROPOUT: {n} has {vin - vout:.2f} V of headroom, needs {r['dropout_v']} V")
+            inp[n], loss[n] = i, max(vin - vout, 0) * i
+        else:
+            if (r["kind"] == "buck") != (vin > vout):
+                die(f"rail {n}: a {r['kind']} cannot make {vout} V from {vin} V")
+            inp[n] = vout * i / (vin * r["efficiency"])
+            loss[n] = vout * i * (1 / r["efficiency"] - 1)
+
+    for n, r in rails.items():
+        if r["kind"] == "source":
+            solve(n)
+    print(f"{'rail':<12}{'V':>6}{'out mA':>10}{'in mA':>10}{'limit mA':>10}{'used':>7}  loss")
+    for n, r in rails.items():
+        lim = number(r, "limit_ma", f"rail {n}") if "limit_ma" in r else None
+        if lim is None:
+            notes.append(f"UNVERIFIED: rail {n} has no limit")
+        elif out[n] > lim:
+            notes.append(f"OVER LIMIT: {n} needs {out[n]:.1f} mA, limit is {lim:.0f} mA")
+        print(f"{n:<12}{r['volts']:>6}{out[n]:>10.1f}" + (f"{inp[n]:>10.1f}" if n in inp else f"{'-':>10}")
+              + (f"{lim:>10.0f}" if lim is not None else f"{'?':>10}")
+              + (f"{out[n] / lim:>7.0%}" if lim else f"{'?':>7}") + (f"  {loss[n]:.0f} mW" if n in loss else "  -"))
+    print("Typical-voltage sums of peak loads. Quiescent current and input tolerance are not included.")
+    for line in notes + [f"UNVERIFIED: {u} has no source" for u in unverified]:
+        print(line)
+    return 1 if any(x.startswith(("OVER", "DROPOUT")) for x in notes) else 0
+
+
+def audit(folder):
+    if not os.path.isdir(folder):
+        die(f"no such folder: {folder}")
+    hits = []
+    for base, _, files in os.walk(folder):
+        for f in files:
+            path, ext = os.path.join(base, f), os.path.splitext(f)[1].lower()
+            if ext in (".dsn", ".ses"):
+                hits.append(path)
+            elif ext == ".rules":
+                with open(path, errors="ignore") as fh:
+                    if fh.read(200).lstrip().lower().startswith("(rules pcb"):
+                        hits.append(path)
+    for h in hits:
+        print("AUTOROUTER FILE: " + h)
+    if not hits:
+        print("no autorouter files (this cannot see a router that leaves no file behind)")
+    return 1 if hits else 0
+
+
+if __name__ == "__main__":
+    commands = {"init": init, "status": status, "power": power, "audit": audit}
+    if len(sys.argv) != 3 or sys.argv[1] not in commands:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(commands[sys.argv[1]](sys.argv[2]))

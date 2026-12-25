@@ -1,0 +1,28 @@
+id: ECO-001
+title: Replace the 3V3 LDO for dropout margin
+reason: The old part drops out at 3.3 V / 0.8 A over temperature; datasheet needs 1.2 V headroom.
+owner: <name>
+date: 2026-12-13
+class: electrical
+affected:
+  refs: [U5, C10, C11]
+  nets: [3V3]
+files:
+  - hardware/current/mainboard/mainboard.kicad_sch
+  - hardware/current/mainboard/mainboard.kicad_pcb
+  - hardware/design/design-db.json
+  - firmware/variants/example/variant.h
+verification:
+  - check: netlist integrity
+    command: python3 tests/check_netlist_integrity.py
+    status: pass
+  - check: schematic ERC
+    command: kicad-cli sch erc --exit-code-violations
+    status: pass
+  - check: PCB DRC
+    command: kicad-cli pcb drc --exit-code-violations
+    status: not-run
+rollback: revert the change commit and restore the previous BOM; the old part is still stocked.
+approvals:
+  - reviewer: <name>
+    date: 2026-12-13

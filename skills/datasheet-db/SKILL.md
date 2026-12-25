@@ -1,0 +1,55 @@
+---
+name: datasheet-db
+description: Personal datasheet library - one searchable SQLite database of every datasheet, app note and register map, grouped by category (Power/LDO, RF/Switch, Passive/Capacitor, ...), with full-text search, verified datasheet facts with citations, and which project and refdes uses each part. Use whenever the user wants to find, add, file, organise, group or search datasheets, asks "do we have the datasheet for X", "which LDOs do I have datasheets for", wants to record a spec from a datasheet, or when another skill (part-judge, schematic work, pin checks) needs a datasheet - look here first before downloading.
+---
+
+# Datasheet database
+
+Home: `~/Datasheets/` (override with `DSDB_HOME`): `datasheets.db` (SQLite + FTS5), `files/<Group>/<Sub>/` for PDFs it
+downloads, `INDEX.md` (generated, grouped by category). Files a project already keeps (e.g. a repo's `docs/datasheet/`)
+are indexed **in place**, not copied, so the project stays the owner of its files and its own index (`SOURCES.md`).
+
+```bash
+DS=~/.claude/skills/datasheet-db/scripts/dsdb.py
+python3 $DS stats                                   # counts per category
+python3 $DS search "clipped sine TCXO"              # full text of every PDF + part fields; --category RF
+python3 $DS show TLV74330PDBVR                      # part -> docs, recorded facts, where it is used (also LCSC code or doc id)
+python3 $DS list --category Power [--unverified] [--uncategorized]
+python3 $DS fetch C470892 C408972                   # LCSC code -> download, verify, file under files/<category>/
+python3 $DS add FILE.pdf --mpn X --maker Y [--lcsc C..] [--url ..] [--category "RF/Switch"] [--copy]
+python3 $DS import-dir DIR [--sources DIR/SOURCES.md]   # index a folder (re-runs are safe: dedup by sha256)
+python3 $DS index                                   # rewrite INDEX.md
+```
+
+## What is stored
+
+- **docs**: one row per unique PDF (sha256): path, title, type (datasheet / app note / register map / manual /
+  schematic / evidence), maker, pages, source URL, category, `verified` (the text names the part).
+- **parts**: MPN, maker, LCSC code, package, lifecycle; linked to their docs (`link` / `unlink`). A family datasheet
+  may cover several MPNs (TLV74330 doc covers TLV74333).
+- **facts**: a datasheet value with its citation, e.g.
+  `dsdb.py fact TLV74330PDBVR "VIN abs max" 6 --unit V --cite "TI SBVS310 §6.1" [--cond "TJ 25 °C"]`.
+  Record a fact only after reading it in the PDF; the citation is what makes it reusable by later judgements.
+- **usage**: `dsdb.py use MPN --project NAME --ref U2 --note "5V_BUS -> 3V3_RF"`, so "where else did I use this?" works.
+
+## Groups
+
+Automatic grouping scores keyword rules on the file name (strong) and the first page's title block (weaker) -
+see `RULES` in `dsdb.py`. It is a starting point, not truth: check `list --uncategorized` and the odd ones in each group,
+and fix with `set-category DOC_ID "Group/Sub"` (manual groups are kept when `categorize` reruns). Add a new group by
+adding a rule to `RULES`, then `categorize`. Keep to two levels (`Power/LDO`), and reuse existing names.
+
+## Working rules
+
+- Look up here (`show`, `search`) before downloading anything; then the project's own datasheet folder; then `fetch`.
+- `fetch` keeps only real PDFs and reports `verified=0` when the text does not name the part. Open such a file (or
+  `search` its text) before using it. A 1-2 page file is often a catalogue stub.
+- When a datasheet cannot be downloaded (no link, bot block, login), ask the user to download it, and tell them the
+  part, the link and where to save it; then `add` it.
+- `verified`: 1 = the PDF text names the part, 2 = checked by eye (drawing-only or scanned PDFs: render page 1 with
+  `pdftoppm -f 1 -l 1 -scale-to 900 -png` and look), 0 = not yet. Fix a wrong or guessed part with
+  `set-part DOC_ID --mpn X [--mpn Y] --maker M` (it rechecks the text), mark a visual check with
+  `verify DOC_ID --how eye --note "..."`, and set the type with `set-type DOC_ID drawing|compliance|catalog|...`.
+  Keep `list --unverified` empty.
+- `link` prints the file it links to: read it back, a wrong link poisons every later lookup. `unlink` undoes one.
+- Do not delete the user's files. Removing a doc from the DB is fine; deleting a PDF needs the user's OK.

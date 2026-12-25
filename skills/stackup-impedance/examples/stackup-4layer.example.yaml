@@ -1,0 +1,11 @@
+# Minimal 4-layer stackup for the calculator. Units: mm.
+# Copper layers are 1 oz (0.035) outer / 0.5 oz (0.015) inner; edit to match your fab.
+name: example-4layer-1.6mm
+layers:
+  - {type: copper, name: F.Cu, thickness_mm: 0.035}
+  - {type: dielectric, thickness_mm: 0.2104, er: 4.4, material: FR4 prepreg}
+  - {type: copper, name: In1.Cu, thickness_mm: 0.0152}
+  - {type: dielectric, thickness_mm: 1.065, er: 4.6, material: FR4 core}
+  - {type: copper, name: In2.Cu, thickness_mm: 0.0152}
+  - {type: dielectric, thickness_mm: 0.2104, er: 4.4, material: FR4 prepreg}
+  - {type: copper, name: B.Cu, thickness_mm: 0.035}

@@ -1,0 +1,29 @@
+# Every voltage, current and sequence number must come from a datasheet or a
+# stated design budget. The script only formats them and checks the refs.
+board: example board rev A
+rails:
+  - name: VBAT
+    net: VBAT
+    voltage: 7.4
+    tolerance_v: 0.3
+    max_current_a: 1.5
+    source: bench supply
+    sequence: 1
+    test_point: TP1
+    notes: current-limited first power; no RF module fitted yet
+  - name: 3V3
+    net: 3V3
+    voltage: 3.3
+    tolerance_v: 0.15
+    max_current_a: 0.8
+    source: LDO from VBAT
+    sequence: 2
+    test_point: TP2
+  - name: 4V2
+    net: 4V2
+    voltage: 4.2
+    tolerance_v: 0.2
+    max_current_a: 0.6
+    source: boost from VBAT
+    sequence: 2
+    test_point: TP3
