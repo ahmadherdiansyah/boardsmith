@@ -7,7 +7,7 @@ description: >-
   project record that another session can continue. Never autoroutes. Use when
   asked to design or build a board from zero, "buat PCB untuk ...", "rancang
   PCB dari nol", "dari ide sampai Gerber", "bikin board baru", "lanjutkan
-  desain PCB", or when a project folder holds a design.toml from this skill.
+  desain PCB", or when a project folder holds a design.toml from this skill. Also for "doctor" or "cek kesiapan skill": whether this computer has what the PCB skills need.
   KiCad by default, EasyEDA Pro on request. For reviewing an existing board use
   pcb-judge; for changing a released one use eco-change.
 argument-hint: "[what the board does | project folder]"
@@ -41,6 +41,13 @@ skills do the calculating and reviewing; call them where the table says so.
 - **A tool's "success" is not proof.** Judge by KiCad's ERC, netlist, DRC and a
   picture you have looked at.
 - **Never place the order.** The user does that.
+
+## Is this computer ready
+
+`python3 ~/.claude/skills/pcb-from-scratch/scripts/doctor.py` ("doctor", "cek kesiapan skill") lists the programs
+found and, for each skill, ready, partly or not ready with the fix; `--test` also runs the self-checks. Run it before
+the first project on a computer, and when a skill's tool fails. Tell the user what is missing before planning a check
+that needs it. Installing a program is the user's decision.
 
 ## Start or resume
 

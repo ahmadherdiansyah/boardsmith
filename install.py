@@ -89,6 +89,7 @@ def main():
     print(f"{len(names)} skills: {todo} " + ("to do" if a.check else "installed or updated") + f", {left} left alone, {len(names) - todo - left} already current")
     if todo and not a.check:
         print("Start a new Claude Code session to use them.")
+        print("Check this computer: python3 " + os.path.join(a.dst, "pcb-from-scratch", "scripts", "doctor.py"))
     return 1 if left or (a.check and todo) else 0
 
 

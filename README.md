@@ -60,6 +60,14 @@ A skill you edited, or already had under the same name, is left alone and listed
 If you installed v0.1.0 by copying, the changed skills are listed this way once.
 `--check` shows what would happen without changing anything.
 
+To see whether this computer has what each skill needs:
+
+```bash
+python3 ~/.claude/skills/pcb-from-scratch/scripts/doctor.py          # add --test to run the self-checks too
+```
+
+It only looks. For anything missing it says which skills are affected and how to fix it.
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -89,6 +97,7 @@ The tests that need no CAD program also run on GitHub, on Linux and macOS.
 
 ```bash
 python3 tests/test_install.py
+python3 skills/pcb-from-scratch/tests/test_doctor.py
 for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
          board-bringup easyeda-pro-cli kipi pcb-dashboard; do
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"

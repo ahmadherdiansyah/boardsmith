@@ -26,6 +26,7 @@ jobs:
         run: |
           failed=0
           python3 tests/test_install.py || failed=1
+          python3 skills/pcb-from-scratch/tests/test_doctor.py || failed=1
           for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
                    board-bringup easyeda-pro-cli kipi pcb-dashboard; do
             echo "== $s"
