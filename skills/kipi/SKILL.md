@@ -102,6 +102,11 @@ python3 $V heat board.kipi.json.gz SETUP.yml --ambient 40 --set "VIN=5.25" --the
 python3 $V ac   board.kipi.json.gz SETUP.yml "U2 3V3"                   # needs caps and probes in SETUP.yml
 ~~~
 
+For every run you keep, add `--json analysis/kipi/NAME.result.json --report`. It also writes KiPI's own report
+(`NAME.kipi-report.html`, with the 3D view) and its voltage, current, temperature or impedance maps (`NAME-maps/`);
+pcb-dashboard shows all of them. Numbers alone are not enough for the user to check the result. Keep the worst case, not
+only the nominal one. Explain each KiPI warning: locate a "copper island" before calling it harmless.
+
 Judge heat at the worst corner: highest input voltage, maximum load current,
 hottest air. Independent cases can run side by side, two or three at a time.
 

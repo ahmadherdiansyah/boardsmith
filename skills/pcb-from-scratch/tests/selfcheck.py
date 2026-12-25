@@ -110,6 +110,15 @@ check("both result and skip", run("status", ALL + checks(kipi=("ok", "no time"))
 check("misspelt check", run("status", ALL + checks() + '[check.kippi]\nresult = "x"\n'), 1, "kippi")
 check("checks not asked for before stage 7", run("status", stages(range(1, 7), (2, 4, 5))), 0, "now: stage 7", absent=("HOLD",))
 
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+import tomllib, pcbflow
+r = pcbflow.review(tomllib.loads(stages((1, 2, 3), ())))
+if [h["code"] for h in r["holds"]] != ["not_approved"] or r["now"] != {"code": "approve", "stage": 2} or not r["stages"][0]["done"]:
+    fails.append("review"); print("FAIL review", r)
+r = pcbflow.review(tomllib.loads(ALL + checks(kipi=None, thermal=("", "LED only"))))
+if [(h["code"], h.get("check")) for h in r["holds"]] != [("check_missing", "kipi")] or r["checks"][2] != {"name": "thermal", "result": "", "skipped": "LED only"}:
+    fails.append("review checks"); print("FAIL review checks", r)
+
 check("clean folder", run("audit", "", [("a.kicad_pcb", "")]), 0, "no autorouter")
 check("session file", run("audit", "", [("a.ses", "")]), 1, "a.ses")
 check("dsn, upper case", run("audit", "", [("A.DSN", "")]), 1, "A.DSN")

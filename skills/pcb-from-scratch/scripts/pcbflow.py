@@ -48,51 +48,64 @@ def init(folder):
     return 0
 
 
-def status(folder):
-    d = load(folder)
-    st = d.get("stage", {})
+def review(d):
+    """What the record says, for `status` and for pcb-dashboard. The only place that decides done, held and next."""
+    st, checks = d.get("stage", {}), d.get("check", {})
     done = {n for n in STAGES if st.get(str(n), {}).get("done")}
     approved = {n for n in GATED if st.get(str(n), {}).get("approved")}
-    bad = []
+    holds, answers = [], []
+
+    def hold(code, text, **more):
+        holds.append({"code": code, "text": text, **more})
+
     for n in sorted(done):
         for earlier in range(1, n):
             if earlier not in done:
-                bad.append(f"stage {n} is done but stage {earlier} is not done")
+                hold("not_done", f"stage {n} is done but stage {earlier} is not done", stage=n, earlier=earlier)
             elif earlier in GATED and earlier not in approved:
-                bad.append(f"stage {n} is done but stage {earlier} is not approved")
-    bad += [f"stage {n} is approved but not done" for n in sorted(approved - done)]
+                hold("not_approved", f"stage {n} is done but stage {earlier} is not approved", stage=n, earlier=earlier)
+    for n in sorted(approved - done):
+        hold("approved_early", f"stage {n} is approved but not done", stage=n)
     router = d.get("project", {}).get("router", "")
     if 5 in approved and router not in ROUTERS:
-        bad.append(f"router is {router!r}; stage 5 approval must choose one of {', '.join(ROUTERS)}")
-    notes = []
-    checks = d.get("check", {})
-    bad += [f"check {c!r} is not one of {', '.join(CHECKS)}" for c in checks if c not in CHECKS]
+        hold("router", f"router is {router!r}; stage 5 approval must choose one of {', '.join(ROUTERS)}")
+    for c in checks:
+        if c not in CHECKS:
+            hold("check_unknown", f"check {c!r} is not one of {', '.join(CHECKS)}", check=c)
     for c in CHECKS:
         result, skipped = (str(checks.get(c, {}).get(k, "")).strip() for k in ("result", "skipped"))
+        answers.append({"name": c, "result": result, "skipped": skipped})
         if result and skipped:
-            bad.append(f"check {c} has both a result and a skip reason; keep one")
-        elif result or skipped:
-            notes.append(f"      {c:<14}" + (result or "skipped: " + skipped))
-        elif 7 in done:
-            bad.append(f"stage 7 is done but check {c} has no result: run it, or write [check.{c}] skipped = why, and tell the user")
-    for n, name in STAGES.items():
-        mark = "done" if n in done else "-"
-        print(f"  {n} {name:<20}{mark:<6}" + ("" if n not in GATED else "approved" if n in approved else "needs approval"))
-        if n == 7:
-            print("\n".join(notes) + "\n" if notes else "", end="")
-    for b in bad:
-        print("HOLD: " + b)
+            hold("check_both", f"check {c} has both a result and a skip reason; keep one", check=c)
+        elif 7 in done and not result and not skipped:
+            hold("check_missing", f"stage 7 is done but check {c} has no result: run it, or write "
+                 f"[check.{c}] skipped = why, and tell the user", check=c)
     waiting = [n for n in GATED if n in done and n not in approved]
     todo = [n for n in STAGES if n not in done]
-    if waiting:
-        print(f"now: waiting for approval of stage {waiting[0]} ({STAGES[waiting[0]]})")
-    elif todo:
-        print(f"now: stage {todo[0]} ({STAGES[todo[0]]})")
-    elif bad:
-        print("now: clear the HOLD lines above")
-    else:
-        print("all stages done")
-    return 1 if bad else 0
+    now = ({"code": "approve", "stage": waiting[0]} if waiting else {"code": "work", "stage": todo[0]} if todo
+           else {"code": "held"} if holds else {"code": "finished"})
+    stages = [{"n": n, "name": name, "done": str(st.get(str(n), {}).get("done", "")), "gated": n in GATED,
+               "approved": str(st.get(str(n), {}).get("approved", ""))} for n, name in STAGES.items()]
+    return {"stages": stages, "checks": answers, "holds": holds, "now": now}
+
+
+def status(folder):
+    r = review(load(folder))
+    for s in r["stages"]:
+        print(f"  {s['n']} {s['name']:<20}{'done' if s['done'] else '-':<6}"
+              + ("" if not s["gated"] else "approved" if s["approved"] else "needs approval"))
+        if s["n"] == 7:
+            for c in r["checks"]:
+                if bool(c["result"]) != bool(c["skipped"]):
+                    print(f"      {c['name']:<14}" + (c["result"] or "skipped: " + c["skipped"]))
+    for h in r["holds"]:
+        print("HOLD: " + h["text"])
+    now = r["now"]
+    name = STAGES.get(now.get("stage"))
+    print({"approve": f"now: waiting for approval of stage {now.get('stage')} ({name})",
+           "work": f"now: stage {now.get('stage')} ({name})",
+           "held": "now: clear the HOLD lines above", "finished": "all stages done"}[now["code"]])
+    return 1 if r["holds"] else 0
 
 
 def number(item, key, where):

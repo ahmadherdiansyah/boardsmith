@@ -22,6 +22,7 @@ plan a first power-up.
 | Stage | Skill | What it does |
 |---|---|---|
 | Design | [pcb-from-scratch](skills/pcb-from-scratch/SKILL.md) | Runs the whole flow, from idea to release |
+| | [pcb-dashboard](skills/pcb-dashboard/SKILL.md) | Local web page with progress, reports and files; view only |
 | | [easyeda-pro-cli](skills/easyeda-pro-cli/SKILL.md) | Drives EasyEDA Pro from the terminal |
 | | [easyeda-wired-schematic](skills/easyeda-wired-schematic/SKILL.md) | Draws readable EasyEDA schematics with real wires |
 | Parts | [part-judge](skills/part-judge/SKILL.md) | Checks part choice, ratings and availability |
@@ -76,7 +77,7 @@ especially for mains voltage, batteries or RF compliance.
 
 ```bash
 for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
-         board-bringup easyeda-pro-cli kipi; do
+         board-bringup easyeda-pro-cli kipi pcb-dashboard; do
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"
 done
 # pcb-judge needs KiCad's own Python:

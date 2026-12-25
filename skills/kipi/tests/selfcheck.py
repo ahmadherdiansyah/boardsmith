@@ -38,6 +38,28 @@ if os.path.exists(solve.PYTHON) and os.path.isdir(os.path.join(solve.SRC, "examp
         return r.returncode, r.stdout + r.stderr
     before = open(setup, "rb").read()
     rc, t = run("dc", snap, setup)
+    with tempfile.TemporaryDirectory() as d:
+        import json
+        out = os.path.join(d, "r.json")
+        rc2, _ = run("dc", snap, setup, "--json", out)
+        j = json.load(open(out)) if os.path.exists(out) else {}
+        check("dc json", rc2 == rc and j.get("schema") == "kipi-result/1" and j.get("mode") == "dc" and j["loads"][0]["name"] and "limit_low" in j["loads"][0], str(j)[:300])
+        def pictures(j, kinds):
+            m = j.get("maps") or []
+            files = [os.path.join(d, x["file"]) for x in m]
+            return (bool(m) and {x["kind"] for x in m} == kinds and all(x["layer"] and x["group"] for x in m if x["kind"] in ("voltage", "current"))
+                    and len(set(files)) == len(files) and all(open(f, "rb").read(4) == b"\x89PNG" for f in files)
+                    and j["report"] == "r.kipi-report.html" and "<html" in open(os.path.join(d, j["report"]), encoding="utf-8").read(200))
+        out = os.path.join(d, "r.result.json")
+        rc3, t3 = run("dc", snap, setup, "--json", out, "--report")
+        j = json.load(open(out)) if os.path.exists(out) else {}
+        check("dc report and maps", rc3 == rc and pictures(j, {"voltage", "current"}), t3[-300:] + str(j.get("maps"))[:300])
+        rc3, t3 = run("dc", snap, setup, "--report")
+        check("--report without --json is refused", rc3 == 2 and "--json" in t3, t3[-200:])
+        run("heat", snap, setup, "--ambient", "40", "--json", out, "--report")
+        j = json.load(open(out)) if os.path.exists(out) else {}
+        check("heat maps only, old maps gone", pictures(j, {"temperature"}) and len(os.listdir(os.path.join(d, "r-maps"))) == len(j["maps"]), str(j.get("maps"))[:300])
+        check("heat json", j.get("mode") == "heat" and j.get("ambient_c") == 40 and isinstance(j.get("parts"), list) and j.get("peak_c", 0) >= 40, str(j)[:300])
     check("dc", rc in (0, 1) and "load" in t and "via" in t and "Traceback" not in t, t[-600:])
     rc, t = run("heat", snap, setup, "--ambient", "40")
     check("heat", rc in (0, 1) and "hottest" in t and "Traceback" not in t, t[-600:])
@@ -49,7 +71,11 @@ if os.path.exists(solve.PYTHON) and os.path.isdir(os.path.join(solve.SRC, "examp
     Y = os.path.join(solve.SRC, "examples", "validation", "ac_decap", "ac_decap")
     import re
     vrm = re.search(r"vrms:\n- name: (.+)", open(Y + ".kipi-setup.yml").read()).group(1).strip("'\"")
-    rc, t = run("ac", Y + ".kipi.json.gz", Y + ".kipi-setup.yml", vrm)
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "r.result.json")
+        rc, t = run("ac", Y + ".kipi.json.gz", Y + ".kipi-setup.yml", vrm, "--json", out, "--report")
+        j = json.load(open(out)) if os.path.exists(out) else {}
+        check("ac report and maps", {"impedance", "probes"} <= {x["kind"] for x in j.get("maps", [])} and os.path.exists(os.path.join(d, j.get("report", "?"))), t[-300:] + str(j.get("maps")))
     check("ac", rc == 0 and "probe" in t and "ohm at" in t, t[-500:])
     rc, t = run("dc", snap, setup, "--set", "no such part=1")
     check("unknown name is refused", rc == 2 and "no such part" in t, t[-300:])

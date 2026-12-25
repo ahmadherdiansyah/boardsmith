@@ -55,6 +55,9 @@ decisions and approvals. Update it as you go. Record an approval with its date
 and the user's own words. When something already approved changes, clear that
 approval, say why, and ask again. If `status` prints HOLD, fix that first.
 
+To let the user follow along in a browser, offer pcb-dashboard. It only shows; approvals
+stay in the conversation.
+
 ## Stages
 
 | # | Stage | Finished when | Use | Gate |

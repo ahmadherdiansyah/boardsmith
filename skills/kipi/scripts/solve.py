@@ -8,6 +8,9 @@
     solve.py ac SNAPSHOT SETUP VRM_NAME                                 impedance at the setup's probes
 
 --set NAME=VALUE (repeatable) overrides a VRM's volts or a load's amps for this run, by its name in the setup.
+--json FILE                      also write the result as JSON, for pcb-dashboard.
+--report                         with --json NAME.result.json: also KiPI's own report, NAME.kipi-report.html (3D view, all
+                                 tables), and its maps as pictures in NAME-maps/. Do this for every run you keep.
 --theta REF=C_PER_W[:LIMIT_C]   junction-to-board resistance from the datasheet.
 --pad REF=NUMBER[,NUMBER]       pins the heat of REF leaves by, when the automatic choice is wrong.
 --skip REF                      a part whose heat does not enter the board (a module on sockets).
@@ -84,6 +87,77 @@ def load(a):
     return board, setup
 
 
+def stem(a):
+    return a.json.removesuffix(".json").removesuffix(".result")
+
+
+def report(a, board, setup, tree=None, result=None):
+    """KiPI's own report, and its maps as PNG files beside the JSON. Returns what the JSON says about them."""
+    if not a.report:
+        return {}
+    import base64, re
+    folder, pics = stem(a) + "-maps", []
+    os.makedirs(folder, exist_ok=True)
+    for old in os.listdir(folder):
+        if re.fullmatch(r"\d\d-[a-z]+\.png", old):
+            os.remove(os.path.join(folder, old))
+
+    def keep(png, kind, title, layer="", group=""):
+        if png:
+            file = os.path.join(folder, f"{len(pics) + 1:02d}-{kind}.png")
+            with open(file, "wb") as f:
+                f.write(base64.b64decode(png.split(",", 1)[1]))
+            pics.append({"file": os.path.relpath(file, os.path.dirname(a.json) or "."), "kind": kind, "title": title, "layer": layer, "group": group})
+        return png
+
+    path = stem(a) + ".kipi-report.html"
+    if result is not None:
+        from kipi.ac import html_report as page
+        page.write_ac_report(path, result, board, setup)
+        keep(page._impedance_png(result), "impedance", "impedance", group=a.vrm)
+        keep(page._board_map_png(result, setup, board), "probes", "probes and capacitors", group=a.vrm)
+    else:
+        from kipi.dc.report import html as page
+        from kipi.dc.viz.results import build_scenes
+        layer_map, thermal_map, now = page._layer_map, page._thermal_map, [""]
+
+        class Follow:  # the report names each net group just before it draws its maps
+            def info(self, text):
+                if text.startswith("Report: "):
+                    now[0] = text[8:]
+
+        def layer(lr, values, cell, title, *r, **k):
+            png, name = layer_map(lr, values, cell, title, *r, **k), title.rpartition(": ")
+            return png if a.cmd == "heat" else keep(png, "current" if name[2] == "current density" else "voltage", title, name[0], now[0])
+
+        def thermal(th, outline, lid, title, *r, **k):
+            return keep(thermal_map(th, outline, lid, title, *r, **k), "temperature", title, title)
+        page._layer_map, page._thermal_map = layer, thermal
+        try:
+            page.write_report(path, tree, build_scenes(tree, board), board, setup, Follow())
+        finally:
+            page._layer_map, page._thermal_map = layer_map, thermal_map
+    print(f"wrote {path} and {len(pics)} maps in {folder}")
+    return {"report": os.path.basename(path), "maps": pics}
+
+
+def save(a, mode, tree=None, **more):
+    """--json: the same numbers for pcb-dashboard and later sessions."""
+    if not a.json:
+        return
+    import datetime, json, math
+    out = {"schema": "kipi-result/1", "mode": mode, "date": datetime.datetime.now().isoformat(timespec="minutes"),
+           "board": os.path.basename(a.snapshot), "setup": os.path.basename(a.setup), "set": a.set, **more}
+    if tree:
+        out["loads"] = [{"name": l.name, "volts": l.v_worst, "drop_v": l.drop_worst, "limit_low": l.limit_low,
+                         "limit_high": l.limit_high, "verdict": l.verdict or ""} for l in tree.loads]
+        out["warnings"] = [str(w) for w in tree.warnings]
+    clean = lambda v: ({k: clean(x) for k, x in v.items()} if isinstance(v, dict) else [clean(x) for x in v] if isinstance(v, list)
+                       else None if isinstance(v, float) and not math.isfinite(v) else round(v, 6) if isinstance(v, float) else v)
+    with open(a.json, "w", encoding="utf-8") as f:
+        json.dump(clean(out), f, indent=1)
+
+
 def show_dc(tree):
     failed = 0
     for l in tree.loads:
@@ -106,6 +180,8 @@ def dc(a):
     print("highest via current:")
     for v in via_rows(tree, board)[:5]:
         print(f"  via {v.current:.3f} A at {v.x:.2f}, {v.y:.2f} drill {v.drill_mm} ({v.group})")
+    save(a, "dc", tree, vias=[{"amps": float(v.current), "x": float(v.x), "y": float(v.y), "group": v.group} for v in via_rows(tree, board)[:5]],
+         **report(a, board, setup, tree))
     return 1 if failed else 0
 
 
@@ -159,6 +235,7 @@ def heat(a):
     x, y = np.array(r.x), np.array(r.y)
     j, i = np.unravel_index(np.nanargmax(top), top.shape)
     print(f"ambient {a.ambient:g} C, {r.heat_w:.2f} W; hottest board spot {top[j, i]:.1f} C at {x[i]:.1f}, {y[j]:.1f}")
+    parts = []
     for ref in sorted(power, key=power.get, reverse=True):
         if ref in a.skip:
             print(f"  {ref}: {power[ref] * 1e3:.0f} mW LEFT OUT (--skip)")
@@ -167,14 +244,17 @@ def heat(a):
             continue
         T = max(float(top[np.argmin(abs(y - p.position[1])), np.argmin(abs(x - p.position[0]))]) for p in pads_of[ref] if p.number in exits[ref])
         line = f"  {ref}: {power[ref] * 1e3:.0f} mW through pad {','.join(exits[ref][:8])}; board there {T:.1f} C"
+        parts.append({"ref": ref, "watts": float(power[ref]), "board_c": T, "junction_c": None, "limit_c": None, "verdict": ""})
         if ref in thetas:
             th, lim = thetas[ref]
             tj = T + th * power[ref]
             over = lim is not None and tj > lim
             failed += over
+            parts[-1].update(junction_c=float(tj), limit_c=lim, verdict="" if lim is None else "FAIL" if over else "PASS")
             line += f"; junction about {tj:.0f} C" + (f", limit {lim:g} {'FAIL' if over else 'PASS'}" if lim is not None else "")
         print(line)
     print("Open board in still air. No enclosure, no neighbouring heat. Not a measurement.")
+    save(a, "heat", tree, ambient_c=a.ambient, peak_c=float(top[j, i]), heat_w=float(r.heat_w), parts=parts, **report(a, board, setup, tree))
     return 1 if failed else 0
 
 
@@ -199,6 +279,8 @@ def ac(a):
     for w in r.warnings:
         print("WARNING " + str(w))
     print("A verdict needs a target impedance from a datasheet or a stated budget; this prints none.")
+    save(a, "ac", vrm=a.vrm, probes=[{"name": c.name, "hz": f.tolist(), "ohm": np.asarray(c.mag).tolist()} for c in r.probes],
+         warnings=[str(w) for w in r.warnings], **report(a, board, setup, result=r))
     return 0
 
 
@@ -244,7 +326,7 @@ def main():
     p = sub.add_parser("snapshot"); p.add_argument("board"); p.add_argument("out"); p.add_argument("--expect-layers", type=int, required=True); p.set_defaults(f=snapshot)
     p = sub.add_parser("stackup"); p.add_argument("snapshot"); p.add_argument("setup"); p.add_argument("--mm", required=True); p.add_argument("--er", required=True); p.add_argument("--material", required=True, help="per dielectric; sets its heat conduction"); p.set_defaults(f=restack)
     for name, f in (("dc", dc), ("heat", heat), ("ac", ac)):
-        p = sub.add_parser(name); p.add_argument("snapshot"); p.add_argument("setup"); p.add_argument("--set", action="append", default=[]); p.set_defaults(f=f)
+        p = sub.add_parser(name); p.add_argument("snapshot"); p.add_argument("setup"); p.add_argument("--set", action="append", default=[]); p.add_argument("--json", metavar="FILE"); p.add_argument("--report", action="store_true"); p.set_defaults(f=f)
         if name == "heat":
             p.add_argument("--ambient", type=float, required=True)
             for o in ("--theta", "--pad", "--skip"):
@@ -252,6 +334,8 @@ def main():
         if name == "ac":
             p.add_argument("vrm"); p.add_argument("--ground", default="GND")
     a = ap.parse_args()
+    if getattr(a, "report", False) and not a.json:
+        refuse("--report needs --json NAME.result.json; the report and maps are written beside it")
     if os.path.abspath(sys.executable) != os.path.abspath(PYTHON) and not os.environ.get("KIPI_SOLVE_CHILD"):
         if not os.path.exists(PYTHON) or not os.path.isdir(SRC):
             refuse(f"KiPI not found (KIPI_SRC {SRC}, KIPI_PYTHON {PYTHON})")
