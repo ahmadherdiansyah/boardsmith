@@ -43,6 +43,22 @@ F_SILKS, B_SILKS = easyeda_loader.F_SILKS, easyeda_loader.B_SILKS
 F_CRTYD, B_CRTYD = easyeda_loader.F_CRTYD, easyeda_loader.B_CRTYD
 
 SCHEMA_VERSION = 1
+
+
+def board_state(path):
+    """Content hash and save time of the judged board, so that a later change is noticed (pcbflow.py freshness)."""
+    files, root = [path], path if os.path.isdir(path) else os.path.dirname(path)
+    pcb = os.path.join(root, "pcb")
+    if (os.path.isdir(path) or path.lower().endswith(".eprj3")) and os.path.isdir(pcb):
+        files = sorted(os.path.join(pcb, f) for f in os.listdir(pcb) if f.endswith(".epcb2")) or files
+    digest = hashlib.sha256()
+    try:
+        for name in files:
+            with open(name, "rb") as fh:
+                digest.update(fh.read())
+        return {"sha256": digest.hexdigest(), "modified": max(map(os.path.getmtime, files))}
+    except OSError:
+        return {}
 TOOL_VERSION = "1.2.0"
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -4016,6 +4032,7 @@ class Judge:
                      "kicad": self.cad_version, "date": self.args.date},
             "board": {
                 "path": self.path,
+                **board_state(self.path),
                 "size_mm": self.size_mm,
                 "copper_layers": len(self.copper_layers),
                 "layer_names": [self.layer_name[l] for l in self.copper_layers],

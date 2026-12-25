@@ -33,6 +33,9 @@ readable ones: `pcb_judge.py ... --json analysis/judge.json --svg analysis/judge
 
 - **View only.** An approval is still given in the conversation, and recorded in `design.toml` by Claude.
 - **This computer only.** It listens on 127.0.0.1 and has no login. Do not forward the port or put it behind a tunnel.
-- It shows what the files say. It cannot tell that a report is older than the board; compare the dates.
+- **Out of date** marks a report or order file that is older than the board. Make it again; do not explain it away.
+  The rule is `freshness()` in pcbflow.py, and `pcbflow.py status` prints the same as STALE. It needs the board file:
+  `board` under `[project]`, else the board named in the pcb-judge report, else the only `.kicad_pcb` in the project.
+- Results typed into `[check.*]` (mechanical, test access) carry no time. The page warns above them when any report is old.
 
 `python3 tests/selfcheck.py` checks the reader and the server.

@@ -6,7 +6,7 @@ const T = {
     check: { pcb_judge: "Tata letak (pcb-judge)", kipi: "Daya di papan (KiPI)", thermal: "Panas", mechanical: "Mekanik", test_access: "Akses uji" },
     finished: "Semua tahap selesai.", held: "Ada yang harus dibereskan dulu.", work: n => `Sedang di tahap ${n}.`, approve: n => `Tahap ${n} menunggu persetujuan Anda.`,
     unreadable: "Catatan proyek tidak bisa dibaca.", approved: "disetujui", needs: "perlu persetujuan", done: "selesai", open: "belum",
-    you: "Menunggu Anda", nothing: "Tidak ada yang menunggu Anda.", tell: "Beri tahu Claude di percakapan; halaman ini hanya untuk melihat.",
+    you: "Menunggu Anda", old: "Usang: papan berubah setelah laporan ini dibuat", oldList: n => `${n} berkas lebih tua dari papan`, oldWhy: at => `Papan terakhir berubah ${at}. Minta Claude membuat ulang berkas ini sebelum dipakai.`, oldHead: "Tetapi papan berubah setelahnya, jadi ada laporan yang usang.", oldNo: "Tidak bisa memastikan apakah laporan cocok dengan papan", oldNoWhy: "Berkas papannya tidak ditemukan. Minta Claude mengisi lokasi papan di catatan proyek.", oldChecks: "Papan berubah setelah pemeriksaan. Hasil di bawah ini belum tentu berlaku untuk papan yang sekarang.", nothing: "Tidak ada yang menunggu Anda.", tell: "Beri tahu Claude di percakapan; halaman ini hanya untuk melihat.",
     unverified: n => `${n} angka belum punya sumber`, req: "Kebutuhan", noReq: "Kebutuhan belum diisi.", skipped: "Dilewati", ran: "Centang berarti pemeriksaan sudah dijalankan. Baca hasilnya; isinya bisa berupa masalah.", notRun: "Belum ada hasil", 
     not_done: h => `Tahap ${h.stage} ditandai selesai, padahal tahap ${h.earlier} belum.`, not_approved: h => `Tahap ${h.stage} sudah dikerjakan, tetapi tahap ${h.earlier} belum disetujui.`,
     approved_early: h => `Tahap ${h.stage} disetujui sebelum selesai.`, check_missing: (h, t) => `Pemeriksaan "${t.check[h.check]}" belum punya hasil.`,
@@ -26,7 +26,7 @@ const T = {
     check: { pcb_judge: "Layout (pcb-judge)", kipi: "Power on the board (KiPI)", thermal: "Heat", mechanical: "Mechanical", test_access: "Test access" },
     finished: "All stages are done.", held: "Something has to be cleared first.", work: n => `Working on stage ${n}.`, approve: n => `Stage ${n} is waiting for your approval.`,
     unreadable: "The project record cannot be read.", approved: "approved", needs: "needs approval", done: "done", open: "open",
-    you: "Waiting for you", nothing: "Nothing is waiting for you.", tell: "Tell Claude in the conversation; this page only shows.",
+    you: "Waiting for you", old: "Out of date: the board changed after this was made", oldList: n => `${n} files are older than the board`, oldWhy: at => `The board last changed ${at}. Ask Claude to make these again before you use them.`, oldHead: "But the board changed afterwards, so some reports are out of date.", oldNo: "Cannot tell whether the reports fit the board", oldNoWhy: "The board file was not found. Ask Claude to fill in its location in the project record.", oldChecks: "The board changed after the checks. The results below may not hold for the board as it is now.", nothing: "Nothing is waiting for you.", tell: "Tell Claude in the conversation; this page only shows.",
     unverified: n => `${n} numbers have no source yet`, req: "Requirements", noReq: "Requirements are not filled in.", skipped: "Skipped", ran: "A tick means the check was run. Read the result; it can describe a problem.", notRun: "No result yet",
     not_done: h => `Stage ${h.stage} is marked done but stage ${h.earlier} is not.`, not_approved: h => `Stage ${h.stage} was worked on but stage ${h.earlier} is not approved.`,
     approved_early: h => `Stage ${h.stage} was approved before it was done.`, check_missing: (h, t) => `The check "${t.check[h.check]}" has no result.`,
@@ -77,6 +77,8 @@ function headline() {
   const r = p.review; if (!r) return t.unreadable;
   return r.now.stage ? t[r.now.code](`${r.now.stage} (${t.stage[r.now.stage - 1]})`) : t[r.now.code];
 }
+const stale = path => p.fresh.stale.some(x => x.path === path);
+const oldTag = (yes, label) => yes && h("p", { class: "old" }, icon("warn"), label || t.old);
 const errorBox = () => p.errors.length > 0 && sec(t.errors, rows(p.errors.map(e => [icon("bad", t.errors), h("b", {}, e.file), h("p", { class: "soft" }, e.text)])));
 
 const views = {
@@ -86,6 +88,8 @@ const views = {
       if (r.now.code === "approve") wait.push([icon("warn"), t.approve(`${r.now.stage} (${t.stage[r.now.stage - 1]})`)]);
       for (const x of r.holds) wait.push([icon("bad"), t[x.code] ? t[x.code](x, t) : x.text]);
     }
+    if (p.fresh.stale.length) wait.push([icon("warn"), t.oldList(p.fresh.stale.length), h("p", { class: "soft small" }, p.fresh.stale.map(x => x.path).join(", ")), h("p", { class: "soft small" }, t.oldWhy(when(p.fresh.changed)))]);
+    else if (p.fresh.reports && !p.fresh.board) wait.push([icon("warn"), t.oldNo, h("p", { class: "soft small" }, t.oldNoWhy)]);
     if (p.unverified.length) wait.push([icon("warn"), t.unverified(p.unverified.length), h("p", { class: "soft small" }, p.unverified.join(", "))]);
     const req = Object.entries(p.requirements).filter(([, v]) => text(v));
     return [h("div", { class: "two" },
@@ -94,9 +98,9 @@ const views = {
   },
   checks() {
     const j = p.judge, d = j && j.drc;
-    return [p.review && sec(t.checks, rows(p.review.checks.map(c => [c.result && !c.skipped ? icon("ran", t.done) : icon(c.skipped ? "warn" : "none", c.skipped ? t.skipped : t.notRun),
+    return [p.review && sec(t.checks, oldTag(p.fresh.stale.some(x => x.kind !== "order"), t.oldChecks), rows(p.review.checks.map(c => [c.result && !c.skipped ? icon("ran", t.done) : icon(c.skipped ? "warn" : "none", c.skipped ? t.skipped : t.notRun),
       h("h3", {}, t.check[c.name]), h("p", {}, c.result || (c.skipped ? "" : t.notRun)), c.skipped && h("p", {}, `${t.skipped}: ${c.skipped}`)])), h("p", { class: "soft small" }, t.ran)),
-      j ? sec("pcb-judge", rows([
+      j ? sec("pcb-judge", oldTag(stale(j.path)), rows([
         ...SEV.filter(s => j.counts[s]).map(s => [sevIcon(s), h("button", { onclick: () => { ui.sev = s; go("board"); } }, `${t.sev[s]}: ${j.counts[s]}`)]),
         d ? [icon(d.violations || d.unconnected ? "bad" : "good"), `${t.drc}: `, d.violations || d.unconnected ? t.drcBad(d) : t.drcOk] : [icon("warn"), t.drcNo]]),
         h("p", { class: "soft small" }, link(j.path), " · ", when(j.mtime)),
@@ -114,7 +118,7 @@ const views = {
     return [h("div", { class: "board" },
       sec(null, options.length ? [h("select", { "aria-label": t.board, onchange: e => { ui.pic = e.target.value; draw(); } }, options.map(o => h("option", { value: o, selected: o === ui.pic }, j && o === j.svg ? t.map : o))),
         h("div", { class: "pic" }, h("img", { src: `${url(ui.pic)}?v=${p.version}`, alt: map ? t.map : ui.pic, class: map ? "map" : null }), ring)] : h("p", { class: "soft" }, t.noPics)),
-      sec(t.findings, j ? [h("div", { class: "filters" }, sevs.map(s => h("button", { "aria-pressed": ui.sev === s ? "true" : "false", onclick: () => { ui.sev = s; draw(); } }, s === "all" ? t.all : t.sev[s]))),
+      sec(t.findings, j ? [oldTag(stale(j.path)), h("div", { class: "filters" }, sevs.map(s => h("button", { "aria-pressed": ui.sev === s ? "true" : "false", onclick: () => { ui.sev = s; draw(); } }, s === "all" ? t.all : t.sev[s]))),
         j.svg && h("p", { class: "soft small" }, t.pick),
         shown.map(x => h("button", { class: "finding", "data-key": x.id, "aria-pressed": x.id === ui.pick ? "true" : "false", onclick: () => { ui.pick = x.id; if (x.at && j.svg) ui.pic = j.svg; draw(); } }, sevIcon(x.severity),
           h("span", {}, h("b", {}, x.title), h("span", {}, x.evidence), x.id === ui.pick && h("span", {}, x.recommendation),
@@ -138,7 +142,7 @@ const views = {
     const groups = {}; for (const f of p.files) (groups[f.path.includes("/") ? f.path.split("/")[0] : ""] ??= []).push(f);
     const rank = g => ["release", "docs", "analysis", ""].indexOf(g) + 1 || 9;
     return [p.cut && sec(null, t.cut), ...Object.keys(groups).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map(g => h("section", {}, h("details", { open: rank(g) < 3 }, h("summary", {}, `${g || t.main} (${groups[g].length})`),
-      h("div", { class: "scroll" }, h("table", {}, h("tbody", {}, groups[g].map(f => h("tr", {}, h("td", {}, link(f.path, g ? f.path.slice(g.length + 1) : f.path)), h("td", { class: "num soft" }, size(f.size)), h("td", { class: "num soft" }, when(f.mtime))))))))))];
+      h("div", { class: "scroll" }, h("table", {}, h("tbody", {}, groups[g].map(f => h("tr", {}, h("td", {}, link(f.path, g ? f.path.slice(g.length + 1) : f.path), stale(f.path) && icon("warn", t.old)), h("td", { class: "num soft" }, size(f.size)), h("td", { class: "num soft" }, when(f.mtime))))))))))];
   } };
 const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${num(n / 1024, 0)} KB` : `${num(n / 1048576, 1)} MB`;
 
@@ -152,8 +156,8 @@ function kipiRows(full) {
     const good = (k.loads || []).filter(l => l.verdict === "PASS").length;
     const say = k.mode === "ac" ? [k.vrm, t.noTarget] : [bad.length > 0 && t.kBad(bad.length, bad.map(x => x.n).join(", ")), good > 0 && t.kOk(good), none > 0 && t.kNone(none),
       k.mode === "heat" ? hot && t.kHot(hot.ref, num(hot.junction_c, 0)) : low && t.kLow(low.name, num(low.volts, 3)), k.mode === "heat" && t.kSpot(num(k.peak_c, 0)), full && via && t.kVia(num(via.amps, 2), num(via.x, 1), num(via.y, 1))];
-    return [bad.length ? icon("bad", t.fail) : all.some(x => x.v === "PASS") ? icon("good", t.pass) : icon("none", t.noLimit), h("b", {}, `${caseName(k)}: ${{ dc: t.kind.voltage, heat: t.kind.temperature, ac: t.kind.impedance }[k.mode] || k.mode}`),
-      h("p", {}, say.filter(Boolean).join(" · ")), full && (k.set || []).length > 0 && h("p", { class: "soft small" }, `${t.setTo}: ${k.set.join(", ")}`), full && h("p", { class: "small" }, k.report ? link(k.report, k.mode === "ac" ? t.kRep : t.kRep3) : h("span", { class: "soft" }, t.kNoRep))];
+    return [stale(k.path) ? icon("warn", t.old) : bad.length ? icon("bad", t.fail) : all.some(x => x.v === "PASS") ? icon("good", t.pass) : icon("none", t.noLimit), h("b", {}, `${caseName(k)}: ${{ dc: t.kind.voltage, heat: t.kind.temperature, ac: t.kind.impedance }[k.mode] || k.mode}`),
+      h("p", {}, say.filter(Boolean).join(" · ")), oldTag(stale(k.path)), full && (k.set || []).length > 0 && h("p", { class: "soft small" }, `${t.setTo}: ${k.set.join(", ")}`), full && h("p", { class: "small" }, k.report ? link(k.report, k.mode === "ac" ? t.kRep : t.kRep3) : h("span", { class: "soft" }, t.kNoRep))];
   });
   const warn = {}; for (const k of runs()) for (const w of k.warnings || []) (warn[w] ??= []).push(caseName(k));
   if (full) for (const [w, where] of Object.entries(warn)) out.push([icon("warn", t.kWarn), h("b", {}, t.kWarn), h("p", {}, w), h("p", { class: "soft small" }, where.join(", "))]);
@@ -164,7 +168,7 @@ function kipiMaps() {
   const k = have.find(x => x.path === ui.run) || have[0], label = m => [t.kind[m.kind] || m.kind, m.group].filter(Boolean).join(": ");
   const what = [...new Set(k.maps.map(label))], now = what.includes(ui.what) ? ui.what : what[0];
   const pick = (name, list, value, set) => h("label", {}, name, " ", h("select", { "data-key": name, onchange: e => { set(e.target.value); draw(); } }, list.map(([v, s]) => h("option", { value: v, selected: v === value }, s))));
-  return sec(t.kMaps, h("div", { class: "filters" }, pick(t.kCase, have.map(x => [x.path, caseName(x)]), k.path, v => { ui.run = v; }), pick(t.kWhat, what.map(w => [w, w]), now, v => { ui.what = v; })),
+  return sec(t.kMaps, oldTag(stale(k.path)), h("div", { class: "filters" }, pick(t.kCase, have.map(x => [x.path, caseName(x)]), k.path, v => { ui.run = v; }), pick(t.kWhat, what.map(w => [w, w]), now, v => { ui.what = v; })),
     h("div", { class: "maps" }, k.maps.filter(m => label(m) === now).map(m => h("a", { href: url(m.path), target: "_blank", rel: "noopener" }, h("img", { src: `${url(m.path)}?v=${p.version}`, alt: `${label(m)} ${m.title}`, loading: "lazy" })))));
 }
 const verdict = v => v === "PASS" ? icon("good", t.pass) : v === "FAIL" ? icon("bad", t.fail) : icon("none", t.noLimit);
@@ -176,7 +180,7 @@ function meter(name, plot, value, v, note) {
 function volts(k, about) {
   const L = k.loads || [], all = L.flatMap(l => [l.limit_low, l.limit_high, l.volts]).filter(v => v != null), lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .04 || .1;
   const x = v => `${(v - lo + pad) / (hi - lo + 2 * pad) * 100}%`;
-  return sec(`${t.volts}: ${caseName(k)}`, about(k), h("p", { class: "key" }, swatch(h("rect", { class: "band", width: 18, height: 8, y: 2, rx: 2 }), t.range), swatch(h("circle", { class: "mark", cx: 9, cy: 6, r: 5 }), t.value)),
+  return sec(`${t.volts}: ${caseName(k)}`, oldTag(stale(k.path)), about(k), h("p", { class: "key" }, swatch(h("rect", { class: "band", width: 18, height: 8, y: 2, rx: 2 }), t.range), swatch(h("circle", { class: "mark", cx: 9, cy: 6, r: 5 }), t.value)),
     L.map(l => { const a = l.limit_low ?? lo - pad, b = l.limit_high ?? hi + pad, bounded = l.limit_low != null || l.limit_high != null;
       return meter(l.name, h("svg", { class: "plot", "aria-hidden": "true" }, bounded && h("rect", { class: "band", x: x(a), width: `${(b - a) / (hi - lo + 2 * pad) * 100}%`, y: 8, height: 10, rx: 3 }), l.volts != null && h("circle", { class: "mark", cx: x(l.volts), cy: 13, r: 6 })),
         `${num(l.volts, 3)} V`, l.verdict, `${l.name}\n${num(l.volts, 3)} V, ${t.drop} ${num(l.drop_v * 1000, 1)} mV\n${bounded ? `${t.range}: ${num(l.limit_low, 2)}–${num(l.limit_high, 2)} V` : t.noLimit}`); }));
@@ -184,13 +188,13 @@ function volts(k, about) {
 function heat(k, about) {
   const L = k.parts || [], air = k.ambient_c, top = Math.max(air + 10, ...L.flatMap(q => [q.junction_c, q.limit_c, q.board_c].filter(v => v != null))) * 1.04;
   const x = v => Math.max(0, Math.min(100, (v - air) / (top - air) * 100));
-  return sec(`${t.heat}: ${caseName(k)}`, about(k), h("p", { class: "key" }, swatch(h("rect", { class: "bar", width: 18, height: 8, y: 2, rx: 2 }), t.temp), swatch(h("line", { class: "limit", x1: 9, x2: 9, y1: 0, y2: 12 }), t.limit)),
+  return sec(`${t.heat}: ${caseName(k)}`, oldTag(stale(k.path)), about(k), h("p", { class: "key" }, swatch(h("rect", { class: "bar", width: 18, height: 8, y: 2, rx: 2 }), t.temp), swatch(h("line", { class: "limit", x1: 9, x2: 9, y1: 0, y2: 12 }), t.limit)),
     L.map(q => { const c = q.junction_c ?? q.board_c, kind = q.junction_c != null ? t.junction : t.boardT;
       return meter(q.ref, h("svg", { class: "plot", "aria-hidden": "true" }, h("rect", { class: "bar", x: 0, width: `${x(c)}%`, y: 8, height: 10, rx: 3 }), q.limit_c != null && h("line", { class: "limit", x1: `${x(q.limit_c)}%`, x2: `${x(q.limit_c)}%`, y1: 3, y2: 23 })),
         `${num(c, 0)} °C ${kind}${q.limit_c != null ? ` / ${num(q.limit_c, 0)}` : ""}`, q.verdict, `${q.ref}: ${num(q.watts * 1000, 0)} mW\n${t.boardT} ${num(q.board_c, 1)} °C${q.junction_c != null ? `, ${t.junction} ${num(q.junction_c, 0)} °C` : ""}\n${q.limit_c != null ? `${t.limit} ${num(q.limit_c, 0)} °C` : t.noLimit}`); }));
 }
 function impedance(k, about) {
-  return sec(`${t.imp}: ${k.vrm}`, about(k), h("p", { class: "soft small" }, t.noTarget), h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, [t.probe, t.worst, t.at].map(s => h("th", {}, s)))), h("tbody", {}, (k.probes || []).map(q => {
+  return sec(`${t.imp}: ${k.vrm}`, oldTag(stale(k.path)), about(k), h("p", { class: "soft small" }, t.noTarget), h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, [t.probe, t.worst, t.at].map(s => h("th", {}, s)))), h("tbody", {}, (k.probes || []).map(q => {
     let m = -1; q.hz.forEach((f, i) => { if (f < 1e8 && (m < 0 || q.ohm[i] > q.ohm[m])) m = i; });
     return h("tr", {}, h("td", {}, q.name), h("td", { class: "num" }, m < 0 ? "–" : `${num(q.ohm[m], 2)} Ω`), h("td", { class: "num" }, m < 0 ? "–" : q.hz[m] < 1e6 ? `${num(q.hz[m] / 1e3, 0)} kHz` : `${num(q.hz[m] / 1e6, 1)} MHz`)); })))));
 }
@@ -202,7 +206,7 @@ function draw() {
   tip(); document.documentElement.lang = lang; $("#lang").textContent = t.other; $("[data-t=project]").textContent = t.project;
   if (!p) { $("#main").replaceChildren(sec(null, t.empty)); return; }
   document.title = p.name; const key = document.activeElement?.dataset?.key, here = tab(), r = p.review;
-  $("#main").replaceChildren(h("h1", {}, p.name), h("p", { class: "lead" }, headline()),
+  $("#main").replaceChildren(h("h1", {}, p.name), h("p", { class: "lead" }, headline()), oldTag(r && r.stages[6].done && p.fresh.stale.length > 0, t.oldHead),
     r && h("ol", { class: "stages" }, r.stages.map(s => h("li", { class: (s.done ? "done" : "") + (s.done && s.gated && !s.approved ? " wait" : "") + (r.now.stage === s.n ? " now" : "") }, h("span", { class: "dot" }, s.done && s.gated && !s.approved ? "!" : s.done ? "✓" : s.n), h("b", {}, t.stage[s.n - 1]),
       h("span", { class: "soft" }, s.gated && s.done ? (s.approved ? t.approved : t.needs) : s.done ? t.done : t.open)))),
     h("nav", { role: "tablist" }, TABS.map(x => h("button", { role: "tab", id: "tab-" + x, "data-key": "tab-" + x, "aria-controls": "panel", "aria-selected": x === here ? "true" : "false", tabindex: x === here ? 0 : -1, onclick: () => go(x),

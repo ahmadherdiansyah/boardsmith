@@ -1,0 +1,35 @@
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  selfcheck:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python3 -m pip install pyyaml
+      # pcb-judge needs KiCad's Python and kipi needs KiPI: those run on the developer's machine before a release.
+      - name: self-checks
+        run: |
+          failed=0
+          python3 tests/test_install.py || failed=1
+          for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
+                   board-bringup easyeda-pro-cli kipi pcb-dashboard; do
+            echo "== $s"
+            python3 skills/$s/tests/selfcheck.py || failed=1
+          done
+          exit $failed
+      - run: node --check skills/pcb-dashboard/scripts/web/app.js

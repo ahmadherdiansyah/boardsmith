@@ -42,13 +42,23 @@ plan a first power-up.
 
 ```bash
 git clone https://github.com/ahmadherdiansyah/boardsmith.git
-mkdir -p ~/.claude/skills
-cp -Rn boardsmith/skills/* ~/.claude/skills/
+python3 boardsmith/install.py
 ```
 
-`-n` keeps any skill you already have under the same name. Then start a new
-Claude Code session. The skills call their scripts at `~/.claude/skills/`, so
-install them there.
+Then start a new Claude Code session. The skills go to `~/.claude/skills/`, where
+they expect their own scripts.
+
+To update:
+
+```bash
+git -C boardsmith pull
+python3 boardsmith/install.py
+```
+
+A skill you edited, or already had under the same name, is left alone and listed.
+`--replace NAME` takes the new version and keeps yours in `~/.claude/skills-backup/`.
+If you installed v0.1.0 by copying, the changed skills are listed this way once.
+`--check` shows what would happen without changing anything.
 
 ## Requirements
 
@@ -75,7 +85,10 @@ especially for mains voltage, batteries or RF compliance.
 
 ## Tests
 
+The tests that need no CAD program also run on GitHub, on Linux and macOS.
+
 ```bash
+python3 tests/test_install.py
 for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
          board-bringup easyeda-pro-cli kipi pcb-dashboard; do
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"

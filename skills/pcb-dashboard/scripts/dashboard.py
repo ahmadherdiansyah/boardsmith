@@ -17,9 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FLOW = os.path.join(HERE, "..", "..", "pcb-from-scratch", "scripts")
 sys.path.insert(0, FLOW)
 try:
-    from pcbflow import review
+    from pcbflow import board_files, freshness, review
 except ImportError:
-    sys.exit(f"error: needs the pcb-from-scratch skill next to this one, with review() in {FLOW}/pcbflow.py")
+    sys.exit(f"error: needs the pcb-from-scratch skill next to this one, with freshness() in {FLOW}/pcbflow.py")
 
 SKIP = {"node_modules", "__pycache__", "venv", "build"}
 MAX_FILES, MAX_JSON, DEPTH = 5000, 8_000_000, 5
@@ -76,8 +76,18 @@ def listing(folder):
     return out
 
 
+BOARD = {}  # project folder -> its board file, which may lie outside the project
+
+
+def board_times(folder):
+    try:
+        return [(f, os.path.getmtime(f)) for f in board_files(BOARD[folder])] if BOARD.get(folder) else []
+    except OSError:
+        return []
+
+
 def version(folder, files=None):
-    text = json.dumps([(f["path"], f["size"], f["mtime"]) for f in (listing(folder) if files is None else files)])
+    text = json.dumps([board_times(folder)] + [(f["path"], f["size"], f["mtime"]) for f in (listing(folder) if files is None else files)])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -112,9 +122,9 @@ def read_kipi(f, data, names):
 
 
 def read_project(folder):
-    files = listing(folder)
+    files, d = listing(folder), {}
     names = {f["path"] for f in files}
-    p = {"name": os.path.basename(folder), "folder": folder, "version": version(folder, files), "errors": [], "review": None,
+    p = {"name": os.path.basename(folder), "folder": folder, "errors": [], "review": None,
          "project": {}, "requirements": {}, "decisions": [], "unverified": [], "judge": None, "kipi": [],
          "files": files, "cut": len(files) >= MAX_FILES}
     try:
@@ -129,6 +139,13 @@ def read_project(folder):
     except (OSError, tomllib.TOMLDecodeError, AttributeError, TypeError, ValueError) as e:
         p["errors"].append({"file": "design.toml", "text": str(e)})
         p["review"] = None
+    try:
+        p["fresh"] = freshness(folder, d)
+    except (OSError, AttributeError, TypeError, ValueError) as e:
+        p["fresh"] = {"board": None, "changed": None, "reports": 1, "stale": []}
+        p["errors"].append({"file": "board", "text": str(e)})
+    BOARD[folder] = p["fresh"]["board"]
+    p["version"] = version(folder, files)
     for f in files:
         if not f["path"].endswith(".json") or f["size"] > MAX_JSON:
             continue

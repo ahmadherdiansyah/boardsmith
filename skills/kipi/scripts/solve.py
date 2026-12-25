@@ -147,7 +147,7 @@ def save(a, mode, tree=None, **more):
         return
     import datetime, json, math
     out = {"schema": "kipi-result/1", "mode": mode, "date": datetime.datetime.now().isoformat(timespec="minutes"),
-           "board": os.path.basename(a.snapshot), "setup": os.path.basename(a.setup), "set": a.set, **more}
+           "board": os.path.basename(a.snapshot), "board_date": os.path.getmtime(a.snapshot), "setup": os.path.basename(a.setup), "set": a.set, **more}
     if tree:
         out["loads"] = [{"name": l.name, "volts": l.v_worst, "drop_v": l.drop_worst, "limit_low": l.limit_low,
                          "limit_high": l.limit_high, "verdict": l.verdict or ""} for l in tree.loads]

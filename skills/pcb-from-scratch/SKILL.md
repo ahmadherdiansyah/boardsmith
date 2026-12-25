@@ -53,7 +53,10 @@ python3 $F status PROJECT_DIR    # existing project: shows where to continue
 `design.toml` is the project's memory: requirements, power tree, pin map,
 decisions and approvals. Update it as you go. Record an approval with its date
 and the user's own words. When something already approved changes, clear that
-approval, say why, and ask again. If `status` prints HOLD, fix that first.
+approval, say why, and ask again. If `status` prints HOLD, fix that first. STALE means the
+board changed after a report or order file was made: make it again, and after
+stage 7 clear that approval and ask again. Set `board` under `[project]` once the
+board file exists.
 
 To let the user follow along in a browser, offer pcb-dashboard. It only shows; approvals
 stay in the conversation.

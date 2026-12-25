@@ -125,6 +125,65 @@ check("dsn, upper case", run("audit", "", [("A.DSN", "")]), 1, "A.DSN")
 check("KiCad's own custom rules are fine", run("audit", "", [("a.kicad_dru", ""), ("x.rules", "udev")]), 0)
 check("freerouting rules", run("audit", "", [("a.rules", "(rules PCB a\n")]), 1, "a.rules")
 
+# reports older than the board
+import hashlib, json, time
+NOW = time.time() - 9000
+stamp = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+
+
+def project(board_at, judge_at=0, kipi_at=0, solved_at=None, gerber_at=0, content="v2", judged="v1", outside=False, toml="", saved=1500, cpl_at=0):
+    """A project whose files carry the given ages (seconds after NOW). Returns freshness and what `status` does."""
+    with tempfile.TemporaryDirectory() as d:
+        proj, cad = os.path.join(d, "proj"), os.path.join(d, "cad") if outside else os.path.join(d, "proj")
+
+        def put(path, text, at):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+            os.utime(path, (NOW + at, NOW + at)); return path
+        put(os.path.join(proj, "design.toml"), ALL + checks() + toml, 0)
+        if outside:
+            put(os.path.join(cad, "X.eprj3"), "opened again", 8000)  # EasyEDA rewrites this one on opening
+            put(os.path.join(cad, "pcb", "PCB1.epcb2"), content, board_at); board = os.path.join(cad, "X.eprj3")
+        else:
+            board = put(os.path.join(cad, "x.kicad_pcb"), content, board_at)
+        if judge_at:
+            put(os.path.join(proj, "analysis/judge.json"), json.dumps({"findings": [], "coverage": [], "tool": {"date": stamp(NOW + judge_at)},
+                "board": {"path": board, "sha256": hashlib.sha256(judged.encode()).hexdigest(), "modified": NOW + saved}}), judge_at)
+        if kipi_at:
+            put(os.path.join(proj, "analysis/kipi/a.result.json"), json.dumps({"schema": "kipi-result/1", "mode": "dc", "date": stamp(NOW + (solved_at or kipi_at)),
+                "board_date": NOW + kipi_at}), solved_at or kipi_at)
+        if gerber_at:
+            put(os.path.join(proj, "release/gerber.zip"), "z", gerber_at)
+        if cpl_at:
+            put(os.path.join(proj, "release/cpl-jlcpcb.csv"), "Designator,Mid X", cpl_at)
+        f = pcbflow.freshness(proj, tomllib.loads(ALL + toml))
+        r = subprocess.run([sys.executable, FLOW, "status", proj], capture_output=True, text=True)
+        return [x["path"] for x in f["stale"]], f, r.returncode, r.stdout
+
+
+def fresh(name, got, stale, code, *words):
+    if got[0] != stale or got[2] != code or not all(w in got[3] for w in words):
+        fails.append(name); print("FAIL", name, got)
+
+
+J, K, G = "analysis/judge.json", "analysis/kipi/a.result.json", "release/gerber.zip"
+fresh("all reports after the board", project(1000, 2000, 2000, None, 2000, judged="v2"), [], 0, "all stages done")
+fresh("board changed after everything", project(5000, 2000, 2000, None, 2000), [J, K, G], 1, "STALE", G)
+fresh("KiPI solved again on an old export", project(3000, 4000, 2000, 6000, 4000, judged="v2", saved=3000), [K], 1, "STALE", K)
+fresh("old part positions beside a new Gerber", project(3000, 4000, 0, None, 4000, saved=3000, cpl_at=2000), ["release/cpl-jlcpcb.csv"], 1)
+fresh("saved again without a change", project(5000, 2000, 2000, None, 2000, judged="v2"), [], 0)
+fresh("saved again, but a report was already older than the judged board", project(5000, 3000, 1000, judged="v2"), [K], 1)
+fresh("EasyEDA board outside the project", project(5000, 2000, outside=True), [J], 1, "STALE")
+fresh("EasyEDA project only opened", project(1000, 2000, outside=True), [], 0)
+g = project(1000, 0, 2000)
+fresh("KiCad board found without a judge report", g, [], 0); g[1]["board"] or fails.append("board not found")
+g = project(1000, 0, 2000, outside=True)
+if g[1]["board"] is not None or not g[1]["reports"] or "cannot tell" not in g[3]:
+    fails.append("unknown board is said"); print("FAIL unknown board is said", g)
+if pcbflow.freshness("/nonexistent", {"project": {"board": "/dev/zero"}})["board"] is not None:
+    fails.append("only board files are read")
+
 with tempfile.TemporaryDirectory() as d:
     new = os.path.join(d, "proj")
     for want in (0, 2):  # the second run must refuse to overwrite

@@ -4,6 +4,7 @@
 [project]
 name = ""
 cad = "kicad"          # kicad | easyeda
+board = ""             # the board file (.kicad_pcb or .eprj3), so that old reports are noticed
 router = ""            # chosen at stage 5: user | claude | split. Never an autorouter.
 router_split = ""      # with "split": which nets are whose
 

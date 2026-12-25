@@ -73,5 +73,7 @@ a { color:inherit; text-decoration-color:var(--mark); text-underline-offset:3px;
   .stages { grid-template-columns:repeat(4,1fr); gap:14px 0; } .meter { grid-template-columns:1fr auto; } .meter svg.plot { grid-row:2; grid-column:1/-1; } }
 .filters label { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .filters select { max-width:100%; }
+.old { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--warn); border-radius:6px; padding:3px 10px; margin-bottom:10px; font-size:13px; }
+.old .ic { margin:0; flex:none; }
 .maps { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap:14px; }
 .maps img { width:100%; display:block; border-radius:6px; background:#fff; }

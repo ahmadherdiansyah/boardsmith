@@ -43,7 +43,7 @@ if os.path.exists(solve.PYTHON) and os.path.isdir(os.path.join(solve.SRC, "examp
         out = os.path.join(d, "r.json")
         rc2, _ = run("dc", snap, setup, "--json", out)
         j = json.load(open(out)) if os.path.exists(out) else {}
-        check("dc json", rc2 == rc and j.get("schema") == "kipi-result/1" and j.get("mode") == "dc" and j["loads"][0]["name"] and "limit_low" in j["loads"][0], str(j)[:300])
+        check("dc json", rc2 == rc and j.get("schema") == "kipi-result/1" and j.get("mode") == "dc" and j["loads"][0]["name"] and "limit_low" in j["loads"][0] and abs(j["board_date"] - os.path.getmtime(snap)) < 1, str(j)[:300])
         def pictures(j, kinds):
             m = j.get("maps") or []
             files = [os.path.join(d, x["file"]) for x in m]

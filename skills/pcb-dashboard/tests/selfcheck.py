@@ -74,6 +74,13 @@ with tempfile.TemporaryDirectory() as top:
     v = d.version(a); check("same files, same version", v == d.version(a))
     time.sleep(.02); put(a, "docs/new.md", "x"); check("change is seen", v != d.version(a))
 
+    old = time.time() - 5000
+    board = put(top, "cad/x.kicad_pcb", "copper"); os.utime(board, (old, old)); put(a, "design.toml", TOML.replace("[stage.1]", f'board = "{board}"\n[stage.1]'))
+    check("board outside: reports are newer", d.read_project(a)["fresh"] | {"changed": 0} == {"board": board, "changed": 0, "reports": 2, "stale": []}, d.read_project(a)["fresh"])
+    v = d.version(a); put(top, "cad/x.kicad_pcb", "new copper"); os.utime(board, (time.time() + 60,) * 2)
+    check("a changed board outside the project refreshes the page", v != d.version(a))
+    check("and its reports are old", len(d.read_project(a)["fresh"]["stale"]) == 2, d.read_project(a)["fresh"])
+
     srv = d.make_server([top], 0); port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 

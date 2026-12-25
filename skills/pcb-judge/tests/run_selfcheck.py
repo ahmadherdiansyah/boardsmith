@@ -208,6 +208,9 @@ def _run_checks(tmp, failures):
     rep = clean.report()
     if rep.get("schema") != pcb_judge.SCHEMA_VERSION:
         failures.append("clean: report schema version missing")
+    state = rep["board"]
+    if len(state.get("sha256", "")) != 64 or abs(state.get("modified", 0) - os.path.getmtime(state["path"])) > 1:
+        failures.append("clean: board hash and save time missing")
 
     edge = case("bad_edge", [(0.05, 10, 10, 10, 0.25)], [])
     if "S09" not in rules_of(edge):

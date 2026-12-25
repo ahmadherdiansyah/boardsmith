@@ -2,13 +2,14 @@
 """Keep the record of a from-scratch PCB project honest. Python 3.11+, standard library only.
 
     pcbflow.py init DIR      create DIR/design.toml from the template (never overwrites)
-    pcbflow.py status DIR    current stage; exit 1 past a missing approval or stage 7 check
+    pcbflow.py status DIR    current stage; exit 1 past a missing approval or stage 7 check,
+                             or when a report is older than the board after stage 7
     pcbflow.py power DIR     rail currents summed back to the source; exit 1 over a limit
     pcbflow.py audit DIR     look for autorouter files; exit 1 if any
 
 Exit 2 = the record cannot be used as written.
 """
-import os, shutil, sys
+import datetime, hashlib, json, os, re, shutil, sys
 
 try:
     import tomllib
@@ -89,8 +90,95 @@ def review(d):
     return {"stages": stages, "checks": answers, "holds": holds, "now": now}
 
 
+BOARDS = (".kicad_pcb", ".eprj3", ".epcb2", ".epro2", ".epro", ".epcb", ".eprj", ".json")
+ORDER_FILES = (".zip", ".gbr", ".gtl", ".gbl", ".drl")
+
+
+def board_files(path):
+    """The files that hold the copper. Opening an EasyEDA project rewrites its .eprj3, so that one does not count."""
+    if os.path.isdir(path) or path.lower().endswith(".eprj3"):
+        pcb = os.path.join(path if os.path.isdir(path) else os.path.dirname(path), "pcb")
+        found = sorted(os.path.join(pcb, f) for f in os.listdir(pcb) if f.endswith(".epcb2")) if os.path.isdir(pcb) else []
+        return found or [path]
+    return [path]
+
+
+def freshness(folder, d):
+    """Which reports and order files are older than the board they speak for.
+
+    {"board": path or None, "changed": time, "reports": how many were found, "stale": [{"path", "kind", "made"}]}
+    A KiPI result is as old as the board export it was solved on, not as its own file.
+    """
+    found, cads, orders = [], [], {}
+    for base, dirs, files in os.walk(folder):
+        if base != folder and "design.toml" in files:
+            dirs[:] = []
+            continue
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("node_modules", "__pycache__", "venv"))
+        for f in files:
+            path, ext = os.path.join(base, f), os.path.splitext(f)[1].lower()
+            rel = os.path.relpath(path, folder).replace(os.sep, "/")
+            try:
+                if f.startswith(".") or os.path.islink(path) or not os.path.isfile(path):
+                    continue
+                at = os.path.getmtime(path)
+                if ext == ".kicad_pcb":
+                    cads.append(path)
+                elif rel.split("/")[0] in ("release", "fab") and (ext in ORDER_FILES or ext == ".csv" and re.search(r"cpl|pos|pick", f.lower())):
+                    top = (rel.split("/")[0], ext == ".csv")  # Gerbers and part positions are made apart, so judged apart
+                    orders[top] = max(orders.get(top, (0, "")), (at, rel))
+                elif ext == ".json" and os.path.getsize(path) <= 8_000_000:
+                    with open(path, encoding="utf-8") as fh:
+                        x = json.load(fh)
+                    if isinstance(x, dict) and x.get("schema") == "kipi-result/1":
+                        found.append(("kipi", rel, made(at, x.get("date"), x.get("board_date")), None))
+                    elif isinstance(x, dict) and isinstance(x.get("findings"), list) and "coverage" in x:
+                        tool, board = (x.get(k) if isinstance(x.get(k), dict) else {} for k in ("tool", "board"))
+                        found.append(("judge", rel, made(at, tool.get("date")), board))
+            except (OSError, ValueError, AttributeError, TypeError):
+                continue
+    judged = max((x for x in found if x[0] == "judge"), key=lambda x: x[2], default=None)
+    reports = [x for x in found if x[0] == "kipi"] + ([judged] if judged else [])  # an older judge report is a baseline
+    reports += [("order", rel, at, None) for at, rel in orders.values()]
+    out = {"board": None, "changed": None, "reports": len(reports), "stale": []}
+    named = (d.get("project") or {}).get("board") if isinstance(d.get("project"), dict) else None
+    for path in (named, judged and judged[3].get("path"), cads[0] if len(cads) == 1 else None):
+        if isinstance(path, str) and path:
+            path = os.path.join(folder, os.path.expanduser(path))
+            if os.path.isfile(path) and path.lower().endswith(BOARDS) or os.path.isdir(path) and board_files(path) != [path]:
+                out["board"] = path
+                break
+    if not out["board"]:
+        return out
+    parts = board_files(out["board"])
+    changed = max(map(os.path.getmtime, parts))
+    if judged and isinstance(judged[3].get("modified"), (int, float)) and judged[3]["modified"] < changed:
+        digest = hashlib.sha256()
+        for p in parts:
+            with open(p, "rb") as f:
+                digest.update(f.read())
+        if digest.hexdigest() == judged[3].get("sha256"):
+            changed = judged[3]["modified"]  # saved again, same content
+    out["changed"] = changed
+    out["stale"] = [{"path": rel, "kind": kind, "made": at} for kind, rel, at, _ in sorted(reports, key=lambda x: x[1]) if changed > at + 2]
+    return out
+
+
+def made(mtime, date=None, board_date=None):
+    """When a report was made: a copy or a git clone changes the file's own time, so the recorded one wins if earlier."""
+    times = [mtime]
+    try:
+        times.append(datetime.datetime.fromisoformat(date).timestamp() + 59)  # recorded to the minute
+    except (TypeError, ValueError):
+        pass
+    if isinstance(board_date, (int, float)):
+        times.append(board_date)
+    return min(times)
+
+
 def status(folder):
-    r = review(load(folder))
+    d = load(folder)
+    r, f = review(d), freshness(folder, d)
     for s in r["stages"]:
         print(f"  {s['n']} {s['name']:<20}{'done' if s['done'] else '-':<6}"
               + ("" if not s["gated"] else "approved" if s["approved"] else "needs approval"))
@@ -100,12 +188,17 @@ def status(folder):
                     print(f"      {c['name']:<14}" + (c["result"] or "skipped: " + c["skipped"]))
     for h in r["holds"]:
         print("HOLD: " + h["text"])
+    for x in f["stale"]:
+        print(f"STALE: {x['path']} is older than the board; the board changed after it. Make it again.")
+    if f["reports"] and not f["board"]:
+        print('NOTE: cannot tell whether the reports fit the board. Set board = "path" under [project].')
     now = r["now"]
+    old = bool(f["stale"]) and bool(r["stages"][6]["done"])  # before stage 7 is done, old reports are normal
     name = STAGES.get(now.get("stage"))
     print({"approve": f"now: waiting for approval of stage {now.get('stage')} ({name})",
            "work": f"now: stage {now.get('stage')} ({name})",
-           "held": "now: clear the HOLD lines above", "finished": "all stages done"}[now["code"]])
-    return 1 if r["holds"] else 0
+           "held": "now: clear the HOLD lines above", "finished": "all stages done" + (", but not for the board as it is now" if old else "")}[now["code"]])
+    return 1 if r["holds"] or old else 0
 
 
 def number(item, key, where):
