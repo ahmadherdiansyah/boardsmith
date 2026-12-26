@@ -127,7 +127,7 @@ EITHER = ("kicad", "easyeda")
 # skill: (what it cannot do without, [(what helps, what is lost without it)]). A tuple means any one of them.
 NEEDS = {
     "pcb-from-scratch": (["python", EITHER], [("part-judge", "checking parts"), ("pcb-judge", "checking the layout"), ("kipi", "checking power on the board")]),
-    "pcb-dashboard": (["python", "pcb-from-scratch"], []),
+    "pcb-dashboard": (["python", "pcb-from-scratch"], [("pdf", "showing datasheet pages")]),
     "easyeda-pro-cli": (["python", "easyeda"], []),
     "easyeda-wired-schematic": (["python", "easyeda", "easyeda-pro-cli"], []),
     "part-judge": (["python"], [("pdf", "reading a downloaded datasheet")]),

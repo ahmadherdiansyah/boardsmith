@@ -9,6 +9,11 @@ Home: $DSDB_HOME or ~/Datasheets  (datasheets.db, files/<Category>/<Sub>/..., IN
   dsdb.py add FILE [--mpn X --maker Y --lcsc C1 --url U --type datasheet --category "RF/Switch" --copy]
   dsdb.py fetch C470892 [C...]                       LCSC code -> download, verify, file into the library
   dsdb.py search "abs max 6 V LDO" [--category Power]     full text + part fields
+  dsdb.py ask "TPS7A20 absolute maximum input voltage" [--mpn X] [--category Power] [--limit 5] [--json]
+                                                    best PAGES for a question, with recorded facts of the parts it names
+  dsdb.py page DOC_ID N [--png OUT.png]             read one page as text, or as a picture (tables, graphs, drawings)
+  dsdb.py health                                    missing files and pages without readable text (exit 1 if any)
+  dsdb.py eval QUESTIONS.json                       how often the right page comes first: [{"q":..,"file":..,"pages":[5]}]
   dsdb.py show MPN|LCSC|doc-id                      part, docs, facts, usage
   dsdb.py list [--category RF] [--unverified] [--uncategorized]
   dsdb.py set-category DOC_ID "Power/LDO"           manual override (kept by later auto runs)
@@ -25,6 +30,8 @@ Home: $DSDB_HOME or ~/Datasheets  (datasheets.db, files/<Category>/<Sub>/..., IN
   dsdb.py stats
 """
 import argparse, datetime, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from terms_id import TERMS
 
 HOME = os.path.expanduser(os.environ.get("DSDB_HOME", "~/Datasheets"))
 DB = os.path.join(HOME, "datasheets.db")
@@ -41,6 +48,8 @@ create table if not exists facts(id integer primary key, part_id integer, doc_id
   cond text, cite text, added_at text);
 create table if not exists usage(part_id integer, project text, ref text, note text, primary key(part_id, project, ref));
 create virtual table if not exists fts using fts5(text, doc_id unindexed, tokenize='porter unicode61');
+create virtual table if not exists page_fts using fts5(label, text, doc_id unindexed, page unindexed, tokenize='porter unicode61');
+create table if not exists page_docs(doc_id integer primary key, label text);
 """
 
 # (category, keywords) - first match wins, so specific before general. Matched on filename + title + first pages.
@@ -291,6 +300,140 @@ def cmd_search(c, a):
     for p in c.execute("select * from parts where mpn like ? or description like ?", (f"%{a.query}%", f"%{a.query}%")):
         print(f"part {p['mpn']} [{p['category']}] {p['lcsc'] or ''} {p['description'] or ''}")
 
+# Words that carry no meaning in a question, English and Indonesian.
+STOP = set("""a an and are as at be by can could do does for from give how i in is it its many me much of on or show tell that the
+ this to use used what when where which who why will with ada adalah agar apa apakah atau bagaimana berapa bisa cara dan dari
+ dengan di dimana ini itu jika kalau kapan ke kenapa mana mengapa oleh pada saat sampai sebelum untuk yang""".split())
+LONGEST = max(map(len, TERMS))
+LOW_TEXT = 40       # characters; a page below this is a scan, a drawing or blank
+
+def sync_pages(c):
+    """Bring the page index up to date with docs, their file names and their part names. Quick when nothing changed."""
+    want = {r["id"]: f"{os.path.basename(r['path'] or '')} {r['mpns'] or ''}".strip() for r in c.execute(
+        "select d.id, d.path, group_concat(p.mpn, ' ') mpns from docs d left join part_docs pd on pd.doc_id=d.id"
+        " left join parts p on p.id=pd.part_id group by d.id")}
+    have = {r["doc_id"]: r["label"] for r in c.execute("select doc_id, label from page_docs")}
+    old = [i for i in have if have[i] != want.get(i)]
+    new = [i for i in want if have.get(i) != want[i]]
+    if not old and not new: return
+    if old:
+        marks = ",".join("?" * len(old))
+        c.execute(f"delete from page_fts where doc_id in ({marks})", old); c.execute(f"delete from page_docs where doc_id in ({marks})", old)
+    for i in new:
+        t = c.execute("select text from fts where doc_id=?", (i,)).fetchone()
+        for n, page in enumerate((t["text"] if t else "").split("\f"), 1):       # skipped pages keep their number
+            if len(page.strip()) >= LOW_TEXT: c.execute("insert into page_fts(label, text, doc_id, page) values(?,?,?,?)", (want[i], page, i, n))
+        c.execute("insert into page_docs values(?,?)", (i, want[i]))
+    c.commit()
+
+def words(q):
+    """Words to search for. Indonesian terms become the English ones that datasheets use; other words stay as they are."""
+    ws, out, i = re.findall(r"\w+", q), [], 0
+    low = [w.lower() for w in ws]; bare = [re.sub(r"(?<=\w{3})(nya|kah)$", "", w) for w in low]
+    while i < len(ws):
+        n = next((n for n in range(min(LONGEST, len(ws) - i), 0, -1) if tuple(low[i:i + n]) in TERMS or tuple(bare[i:i + n]) in TERMS), 0)
+        if n: out += re.findall(r"\w+", " ".join(TERMS.get(tuple(low[i:i + n])) or TERMS[tuple(bare[i:i + n])]))
+        elif low[i] not in STOP: out.append(ws[i])
+        i += n or 1
+    return list(dict.fromkeys(out))
+
+def part_words(q):
+    """Words that look like a part number: letters and digits, 4 characters or more."""
+    ws = [w.strip("-.").upper() for w in re.findall(r"[\w\-.]+", q)]
+    return [w for w in ws if len(w) >= 4 and re.search(r"[A-Z]", w) and re.search(r"\d", w)]
+
+def named_parts(c, q):
+    """Parts the question names: 'TPS7A20' names TPS7A2033PDBVR."""
+    out = {}
+    for w in part_words(q):
+        x = re.sub(r"([!_%])", r"!\1", w) + "%"        # the name may be filed with its maker in front: muRata-LQW2BASR47J00L
+        for p in c.execute("select * from parts where upper(mpn) like ? escape '!' or upper(mpn) like ? escape '!'", (x, "%-" + x)): out[p["id"]] = p
+    return list(out.values())
+
+def rank_pages(c, q, mpn=None, category=None, limit=5, marks=("[", "]")):
+    """Best pages for a question by keyword (BM25). Another retriever can be added here and measured with `eval`.
+    When the question names a part, pages of that part's documents come first: the same table of a neighbour part is a wrong answer."""
+    w = words(q)
+    if not w: return []
+    own = set()
+    for p in named_parts(c, q): own |= {r[0] for r in c.execute("select doc_id from part_docs where part_id=?", (p["id"],))}
+    for x in part_words(q):         # a sheet for several parts (SX1261/2) says so on its first page
+        own |= {r[0] for r in c.execute("select doc_id from page_fts where page_fts match ? and page=1", (f'text : "{x}"',))}
+    own = sorted(own)
+    sql = ("select f.doc_id, f.page, f.text, d.path, d.category, d.verified, snippet(page_fts, 1, ?, ?, ' … ', 28) s"
+           " from page_fts f join docs d on d.id=f.doc_id where page_fts match ?")
+    args = [*marks, " OR ".join(f'"{x}"' for x in w)]
+    if category: sql += " and d.category like ?"; args.append(category + "%")
+    if mpn:
+        sql += " and f.doc_id in (select pd.doc_id from part_docs pd join parts p on p.id=pd.part_id where upper(p.mpn) like ?)"
+        args.append(mpn.upper() + "%")
+    first = f"f.doc_id in ({','.join('?' * len(own))}) desc, " if own else ""
+    return c.execute(sql + f" order by {first}bm25(page_fts) limit ?", args + own + [limit]).fetchall()
+
+def split_pages(text):
+    p = (text or "").split("\f")
+    return p[:-1] if len(p) > 1 and not p[-1].strip() else p       # pdftotext ends every page with a form feed
+
+def page_texts(c, doc_id):
+    t = c.execute("select text from fts where doc_id=?", (doc_id,)).fetchone()
+    return split_pages(t["text"] if t else "")
+
+def cmd_ask(c, a):
+    q = " ".join(a.query); sync_pages(c)
+    rows = rank_pages(c, q, a.mpn, a.category, a.limit); facts, notes = [], []
+    for p in named_parts(c, q + " " + (a.mpn or "")):
+        facts += [{"mpn": p["mpn"], **{k: f[k] for k in ("param", "value", "unit", "cond", "cite", "doc_id")}}
+                  for f in c.execute("select * from facts where part_id=?", (p["id"],))]
+        for d in c.execute("select d.id, d.path from docs d join part_docs pd on pd.doc_id=d.id where pd.part_id=?", (p["id"],)):
+            t = page_texts(c, d["id"]); low = sum(len(x.strip()) < LOW_TEXT for x in t)
+            if low * 2 > len(t):
+                notes.append(f"{p['mpn']}: doc {d['id']} {os.path.basename(d['path'])} has no readable text on {low} of {len(t)} pages; look at them with: page {d['id']} N --png OUT.png")
+    if a.json:
+        print(json.dumps({"question": q, "facts": facts, "notes": notes, "pages": [
+            {"doc": r["doc_id"], "page": r["page"], "file": r["path"], "category": r["category"], "verified": r["verified"], "text": r["text"]} for r in rows]}, ensure_ascii=False))
+    else:
+        for f in facts: print(f"fact {f['mpn']} {f['param']} = {f['value']} {f['unit'] or ''} {('[' + f['cond'] + ']') if f['cond'] else ''} ({f['cite']})")
+        for r in rows: print(f"doc {r['doc_id']} p.{r['page']} [{r['category']}] {os.path.basename(r['path'])}\n    {' '.join(r['s'].split())}")
+        for n in notes: print("note:", n)
+        if rows: print("Leads, not answers: read the page before quoting it (page DOC N, or --png for a table or a graph).")
+        else: print("Nothing found. Try the datasheet's own English terms, or add the datasheet.")
+    if not rows and not facts and not a.json: sys.exit(1)
+
+def cmd_page(c, a):
+    d = c.execute("select path, pages from docs where id=?", (a.doc_id,)).fetchone() or sys.exit(f"no doc {a.doc_id}")
+    t = page_texts(c, a.doc_id); n = max(len(t), d["pages"] or 0)
+    if not 1 <= a.page <= n: sys.exit(f"{os.path.basename(d['path'])} has {n} pages")
+    if a.png:
+        out = os.path.abspath(os.path.expanduser(a.png)); out = out[:-4] if out.lower().endswith(".png") else out
+        try: subprocess.run(["pdftoppm", "-f", str(a.page), "-l", str(a.page), "-r", "130", "-png", "-singlefile", d["path"], out], check=True)
+        except (OSError, subprocess.CalledProcessError) as e: sys.exit(f"cannot draw the page: {e}")
+        print(out + ".png"); return
+    x = t[a.page - 1].strip() if a.page <= len(t) else ""
+    print(f"{d['path']} p.{a.page}\n\n" + (x or "(no text on this page: look at it with --png)"))
+
+def cmd_health(c, a):
+    bad = 0
+    for d in c.execute("select id, path from docs order by id").fetchall():
+        t = page_texts(c, d["id"]); low = [i for i, x in enumerate(t, 1) if len(x.strip()) < LOW_TEXT]; say = []
+        if not os.path.exists(d["path"] or ""): say.append("file is missing")
+        if len(low) == len(t): say.append("no text on any page (scan or drawing): ask cannot find it")
+        elif len(low) * 2 > len(t): say.append(f"no text on {len(low)} of {len(t)} pages")
+        if say: bad += 1; print(f"doc {d['id']} {os.path.basename(d['path'] or '')}: {'; '.join(say)}")
+    print(f"{bad} documents need a look" if bad else "all files present and readable"); sys.exit(bool(bad))
+
+def cmd_eval(c, a):
+    sync_pages(c); qs = json.load(open(a.file, encoding="utf-8")); ranks = []
+    names = {os.path.basename(r["path"]) for r in c.execute("select path from docs")}
+    lost = sorted({q["file"] for q in qs} - names)
+    if lost: sys.exit("not in the library: " + ", ".join(lost))
+    for q in qs:
+        rows = rank_pages(c, q["q"], limit=20)
+        k = next((i for i, r in enumerate(rows, 1) if os.path.basename(r["path"]) == q["file"] and r["page"] in q["pages"]), None)
+        ranks.append(k)
+        if k is None or k > 5: print(f"miss (rank {k or 'over 20'}): {q['q']}  -> {q['file']} p.{q['pages']}")
+        elif k > 1 and a.verbose: print(f"rank {k}: {q['q']}")
+    print("right page: " + ", ".join(f"{t} {sum(1 for k in ranks if k and k <= n)}/{len(ranks)}" for t, n in (("first", 1), ("top 3", 3), ("top 5", 5))))
+
 def cmd_list(c, a):
     sql = "select * from docs where 1=1"; args = []
     if a.category: sql += " and category like ?"; args.append(a.category + "%")
@@ -330,6 +473,11 @@ def main():
     p.add_argument("--copy", action="store_true")
     p = sp.add_parser("fetch"); p.add_argument("codes", nargs="+")
     p = sp.add_parser("search"); p.add_argument("query"); p.add_argument("--category"); p.add_argument("--limit", type=int, default=10)
+    p = sp.add_parser("ask"); p.add_argument("query", nargs="+"); p.add_argument("--mpn"); p.add_argument("--category")
+    p.add_argument("--limit", type=int, default=5); p.add_argument("--json", action="store_true")
+    p = sp.add_parser("page"); p.add_argument("doc_id", type=int); p.add_argument("page", type=int); p.add_argument("--png")
+    sp.add_parser("health")
+    p = sp.add_parser("eval"); p.add_argument("file"); p.add_argument("--verbose", action="store_true")
     p = sp.add_parser("show"); p.add_argument("key")
     p = sp.add_parser("list"); p.add_argument("--category"); p.add_argument("--unverified", action="store_true"); p.add_argument("--uncategorized", action="store_true")
     p = sp.add_parser("set-category"); p.add_argument("doc_id", type=int); p.add_argument("category")
@@ -358,6 +506,7 @@ def main():
         print(f"doc {did}", dict(c.execute("select category, verified, pages from docs where id=?", (did,)).fetchone()))
     elif a.cmd == "fetch": cmd_fetch(c, a)
     elif a.cmd == "search": cmd_search(c, a)
+    elif a.cmd in ("ask", "page", "health", "eval"): {"ask": cmd_ask, "page": cmd_page, "health": cmd_health, "eval": cmd_eval}[a.cmd](c, a)
     elif a.cmd == "show": cmd_show(c, a)
     elif a.cmd == "list": cmd_list(c, a)
     elif a.cmd == "set-category": c.execute("update docs set category=?, cat_manual=1 where id=?", (a.category, a.doc_id)); c.commit()

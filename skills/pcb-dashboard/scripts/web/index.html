@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PCB projects</title>
+<title>boardsmith</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
+  <div id="areas" role="group"></div>
   <label class="pick"><span data-t="project"></span><select id="project"></select></label>
   <p id="live" role="status"></p>
   <button id="lang" type="button"></button>
@@ -15,6 +16,7 @@
 <main id="main"></main>
 <div id="tip" role="tooltip" hidden></div>
 <noscript>This page needs JavaScript.</noscript>
+<script src="/sheets.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

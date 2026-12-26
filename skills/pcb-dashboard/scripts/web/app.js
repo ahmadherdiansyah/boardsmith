@@ -201,10 +201,14 @@ function impedance(k, about) {
 function tip(s, x, y) { const e = $("#tip"); e.hidden = !s; if (!s) return; e.textContent = s; e.style.left = Math.min(x + 14, innerWidth - e.offsetWidth - 8) + "px"; e.style.top = Math.min(y + 14, innerHeight - e.offsetHeight - 8) + "px"; }
 
 const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+let last = "overview";     // project tab to come back to from the datasheets
 const go = x => { if (tab() === x) draw(); else location.hash = x; };
 function draw() {
   tip(); document.documentElement.lang = lang; $("#lang").textContent = t.other; $("[data-t=project]").textContent = t.project;
-  if (!p) { $("#main").replaceChildren(sec(null, t.empty)); return; }
+  const sheets = place().on; $(".pick").hidden = sheets;
+  $("#areas").replaceChildren(...[["projects", !sheets, () => { location.hash = last; }], ["sheets", sheets, () => { if (!place().on) toSheets(); }]].map(([k, on, f]) => h("button", { type: "button", "data-key": "area-" + k, "aria-pressed": on ? "true" : "false", onclick: f }, S[lang][k])));
+  if (sheets) return drawSheets();
+  if (!p) { document.title = "boardsmith"; $("#main").replaceChildren(sec(null, t.empty)); return; }
   document.title = p.name; const key = document.activeElement?.dataset?.key, here = tab(), r = p.review;
   $("#main").replaceChildren(...[h("h1", {}, p.name), h("p", { class: "lead" }, headline()), oldTag(r && r.stages[6].done && p.fresh.stale.length > 0, t.oldHead),
     r && h("ol", { class: "stages" }, r.stages.map(s => h("li", { class: (s.done ? "done" : "") + (s.done && s.gated && !s.approved ? " wait" : "") + (r.now.stage === s.n ? " now" : "") }, h("span", { class: "dot" }, s.done && s.gated && !s.approved ? "!" : s.done ? "✓" : s.n), h("b", {}, t.stage[s.n - 1]),
@@ -216,18 +220,20 @@ function draw() {
 }
 const get = async path => { const r = await fetch(path); if (!r.ok) throw new Error(r.status); return r.json(); };
 const live = ok => { const e = $("#live"); e.className = ok ? "" : "off"; e.textContent = seen ? (ok ? t.updated : t.off)(seen.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })) : ""; };
+let first = true;
 async function load(id) {
   list = await get("/api/projects");
   const want = list.find(x => x.id === id) || list.find(x => x.id === store.get("project")) || list[0];
   $("#project").replaceChildren(...list.map(x => h("option", { value: x.id, selected: want && x.id === want.id }, list.filter(y => y.name === x.name).length > 1 ? `${x.name} (${x.folder})` : x.name)));
   if (want) { p = await get("/api/project/" + want.id); p.id = want.id; store.set("project", want.id); } else p = null;
-  seen = new Date(); draw(); live(true);
+  seen = new Date(); if (!place().on || first) draw(); first = false; live(true);
 }
 $("#project").onchange = e => { ui = { sev: "all", pick: null, pic: null, q: "" }; load(e.target.value).catch(() => live(false)); };
 $("#lang").onclick = () => { lang = lang === "id" ? "en" : "id"; t = T[lang]; store.set("lang", lang); draw(); live(true); };
-addEventListener("hashchange", draw);
+addEventListener("hashchange", () => { if (place().on) { scrollTo(0, 0); draw(); sheetsOpen(); } else { last = tab(); draw(); } });
 async function poll() {
   try { if (!p || (await get("/api/version/" + p.id)).version !== p.version) await load(p && p.id); else live(true); } catch { live(false); }
   setTimeout(poll, 3000);
 }
+if (place().on) { draw(); sheetsOpen(); }
 load().catch(() => live(false)).finally(() => setTimeout(poll, 3000));

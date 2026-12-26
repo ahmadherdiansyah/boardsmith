@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Show pcb-from-scratch projects in a local web page. View only. Python 3.11+, standard library only.
+"""Show pcb-from-scratch projects and the datasheet library in a local web page. View only. Python 3.11+, standard library only.
 
     dashboard.py [FOLDER ...] [--port 8765] [--lang id|en] [--no-open]
 
 FOLDER is a project, or a folder to look for projects in (default: here). Listens on this computer only.
 Ctrl-C stops it.
 """
-import argparse, hashlib, http.server, json, os, posixpath, re, sys, urllib.parse, webbrowser
+import argparse, hashlib, http.server, json, os, posixpath, re, sqlite3, subprocess, sys, urllib.parse, webbrowser
 
 try:
     import tomllib
@@ -21,11 +21,15 @@ try:
 except ImportError:
     sys.exit(f"error: needs the pcb-from-scratch skill next to this one, with freshness() in {FLOW}/pcbflow.py")
 
+import sheets
+
 SKIP = {"node_modules", "__pycache__", "venv", "build"}
 MAX_FILES, MAX_JSON, DEPTH = 5000, 8_000_000, 5
-PAGE = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+PAGE = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/sheets.js": ("sheets.js", "text/javascript"),
+        "/style.css": ("style.css", "text/css")}
 PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+PDF_CSP = "default-src 'none'; style-src 'unsafe-inline'; object-src 'self'"
 FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 # KiPI's report is a page with scripts (3D view). It runs without an origin and without any network access.
 REPORT_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; "
@@ -221,9 +225,39 @@ def make_server(roots, port):
                     if rel.endswith(REPORT):
                         kind, csp = "text/html", REPORT_CSP
                     else:
-                        csp = "default-src 'none'; style-src 'unsafe-inline'; object-src 'self'" if ext == ".pdf" else FILE_CSP
+                        csp = PDF_CSP if ext == ".pdf" else FILE_CSP
                     with open(full, "rb") as f:
                         return self.reply(200, f.read(), kind, csp)
+            if path.startswith("/sheet/") or path in ("/api/library", "/api/ask") or path.startswith("/api/words/"):
+                return self.sheet(path, urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query))
+            self.reply(404, {"error": "not found"})
+
+        def sheet(self, path, query):
+            one = lambda k: query.get(k, [""])[0]
+            c = None
+            try:
+                c = sheets.connect()
+                if path == "/api/library":
+                    return self.reply(200, sheets.library(c))
+                if path == "/api/ask":
+                    return self.reply(200, sheets.ask(c, one("q"), one("category"), bool(one("all"))))
+                m = re.fullmatch(r"/sheet/(\d{1,9})/(?:(file)|(\d{1,5})\.png)|/api/words/(\d{1,9})/(\d{1,5})", path)
+                doc, page = (int(m[1] or m[4]), int(m[3] or m[5] or 0)) if m else (0, 0)
+                file = m and sheets.pdf(c, doc)
+                if file and m[2]:
+                    with open(file, "rb") as f:
+                        return self.reply(200, f.read(), "application/pdf", PDF_CSP)
+                if file and sheets.has_page(c, doc, page):
+                    return self.reply(200, sheets.places(file, page, one("q"))) if m[4] else self.reply(200, sheets.picture(file, page), "image/png")
+            except sheets.Missing as e:
+                return self.reply(200, {"error": str(e)})
+            except sqlite3.Error as e:
+                return self.reply(500, {"error": "library", "text": str(e)})
+            except (OSError, subprocess.SubprocessError):
+                return self.reply(501, {"error": "no_pdf_tools"})
+            finally:
+                if c:
+                    c.close()
             self.reply(404, {"error": "not found"})
 
     http.server.ThreadingHTTPServer.daemon_threads = True
