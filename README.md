@@ -42,6 +42,20 @@ plan a first power-up.
 
 ## Install
 
+Ask your agent. Paste this:
+
+```text
+Install the boardsmith skills from https://github.com/ahmadherdiansyah/boardsmith
+1. Clone the repository into a folder where it can stay, or pull if it is already there.
+2. Read install.py, run "python3 install.py --check", and tell me what it would change.
+3. Run "python3 install.py". If it leaves a skill alone because mine is different, ask me
+   before you use --replace.
+4. Run "python3 ~/.claude/skills/pcb-from-scratch/scripts/doctor.py" and tell me in plain
+   words which skills are ready and what is missing. Do not install anything else without asking.
+```
+
+Or do it yourself:
+
 ```bash
 git clone https://github.com/ahmadherdiansyah/boardsmith.git
 python3 boardsmith/install.py
@@ -81,6 +95,33 @@ boardsmith doctor          # add --test to run the self-checks too, about two mi
 ```
 
 It only looks. For anything missing it says which skills are affected and how to fix it.
+
+## Example prompts
+
+Write in any language; the agent picks the skill. Replace the parts, files and numbers
+with your own.
+
+| To | Ask |
+|---|---|
+| Start a board | `Design a PCB from scratch: a USB-C powered temperature logger with an ESP32-C3 and a microSD card. 5 boards, hand soldered, as cheap as possible.` |
+| Use EasyEDA | `Design a PCB from scratch in EasyEDA Pro: a 12 V to 5 V 3 A converter with screw terminals.` |
+| Continue later | `Continue the PCB project in ~/boards/logger. Where are we, and what do you need from me?` |
+| See the progress | `Open the PCB dashboard for ~/boards.` |
+| Review a layout | `Review ~/boards/logger/logger.kicad_pcb before I order it. What must be fixed first?` |
+| Check the parts | `Check the parts in bom.csv: ratings, stock, and cheaper alternatives.` |
+| Ask a datasheet | `What is the absolute maximum input voltage of the TLV74330? Give me the file and page.` |
+| Add datasheets | `Add every PDF in ~/Downloads/datasheets to my datasheet library.` |
+| Calculate a trace | `How wide is a 50 ohm trace on the top layer of a 4-layer board, 0.21 mm above ground, Er 4.4?` |
+| Check the heat | `My LDO drops 5 V to 3.3 V at 400 mA in SOT-223. Does it get too hot at 40 C?` |
+| Check the power | `Run KiPI on logger.kicad_pcb: is the voltage drop on 3V3 acceptable at 500 mA?` |
+| Answer the fab | `Here is the DFM report from the fab. Which items are real problems?` |
+| First power-up | `The boards arrived. Write the first power-up plan, step by step.` |
+| Change a board | `Revision A is released. Change R5 from 10k to 4.7k and tell me what else is affected.` |
+
+The same in Indonesian: `Buat PCB dari nol: pencatat suhu bertenaga USB-C dengan ESP32-C3 dan
+microSD. 5 papan, disolder tangan, semurah mungkin.`
+
+If the agent does not pick the skill, name it: `Use the pcb-judge skill to review ...`
 
 ## Command
 
