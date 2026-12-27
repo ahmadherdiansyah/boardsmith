@@ -23,7 +23,11 @@ Home: $DSDB_HOME or ~/Datasheets  (datasheets.db, files/<Category>/<Sub>/..., IN
   dsdb.py verify DOC_ID --how text|eye|no [--note ..]   eye = checked by looking at the page (drawing-only PDFs)
   dsdb.py set-type DOC_ID "app note"                 datasheet / app note / register map / manual / schematic / drawing / compliance
   dsdb.py reverify                                    recheck unverified docs against their linked parts
-  dsdb.py fact MPN PARAM VALUE --cite "SBVS310 §6.1" [--unit V --cond "..." --doc ID]
+  dsdb.py check DOC_ID N --value 6.5 --quote "text copied from the page" [--unit V]
+                                                    is this value really on that page? exit 0 OK, 1 NO, 3 LOOK at the picture
+  dsdb.py fact MPN PARAM VALUE --page N --quote "..." [--doc ID --unit V --cond "..." --cite "§6.1"] [--eye]
+                                                    record a value that passes `check`; --eye = read from the picture
+  dsdb.py facts [--unchecked] [--recheck]            recorded facts and whether they were checked (exit 1 if one was not)
   dsdb.py use MPN --project NAME --ref U2 [--note ...]
   dsdb.py categorize [--all]                        auto-group (skips manual ones unless --all)
   dsdb.py index                                     write INDEX.md grouped by category
@@ -32,6 +36,7 @@ Home: $DSDB_HOME or ~/Datasheets  (datasheets.db, files/<Category>/<Sub>/..., IN
 import argparse, datetime, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from terms_id import TERMS
+import claims
 
 HOME = os.path.expanduser(os.environ.get("DSDB_HOME", "~/Datasheets"))
 DB = os.path.join(HOME, "datasheets.db")
@@ -45,7 +50,7 @@ create table if not exists parts(id integer primary key, mpn text unique, maker 
   package text, description text, lifecycle text);
 create table if not exists part_docs(part_id integer, doc_id integer, role text default 'datasheet', primary key(part_id, doc_id));
 create table if not exists facts(id integer primary key, part_id integer, doc_id integer, param text, value text, unit text,
-  cond text, cite text, added_at text);
+  cond text, cite text, added_at text, page integer, quote text, checked integer default 0);
 create table if not exists usage(part_id integer, project text, ref text, note text, primary key(part_id, project, ref));
 create virtual table if not exists fts using fts5(text, doc_id unindexed, tokenize='porter unicode61');
 create virtual table if not exists page_fts using fts5(label, text, doc_id unindexed, page unindexed, tokenize='porter unicode61');
@@ -100,7 +105,11 @@ RULES = [
 def now(): return datetime.datetime.now().isoformat(timespec="seconds")
 def con():
     os.makedirs(HOME, exist_ok=True)
-    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row; c.executescript(SCHEMA); return c
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row; c.executescript(SCHEMA)
+    have = {r["name"] for r in c.execute("pragma table_info(facts)")}
+    for k, t in (("page", "integer"), ("quote", "text"), ("checked", "integer default 0")):     # a library from before the check
+        if k not in have: c.execute(f"alter table facts add column {k} {t}")
+    return c
 def sha(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -279,8 +288,7 @@ def cmd_show(c, a):
     if p:
         print(f"{p['mpn']}  maker={p['maker']} lcsc={p['lcsc']} category={p['category']} package={p['package']} lifecycle={p['lifecycle']}")
         docs = c.execute("select d.* from docs d join part_docs pd on pd.doc_id=d.id where pd.part_id=?", (p["id"],)).fetchall()
-        for f in c.execute("select f.*, d.title from facts f left join docs d on d.id=f.doc_id where part_id=?", (p["id"],)):
-            print(f"  fact {f['param']} = {f['value']}{f['unit'] or ''} {('['+f['cond']+']') if f['cond'] else ''}  ({f['cite']})")
+        for f in c.execute("select * from facts where part_id=?", (p["id"],)): print("  " + fact_line(p["mpn"], f))
         for u in c.execute("select * from usage where part_id=?", (p["id"],)):
             print(f"  used in {u['project']} {u['ref']} {u['note'] or ''}")
     elif a.key.isdigit():
@@ -305,7 +313,7 @@ STOP = set("""a an and are as at be by can could do does for from give how i in 
  this to use used what when where which who why will with ada adalah agar apa apakah atau bagaimana berapa bisa cara dan dari
  dengan di dimana ini itu jika kalau kapan ke kenapa mana mengapa oleh pada saat sampai sebelum untuk yang""".split())
 LONGEST = max(map(len, TERMS))
-LOW_TEXT = 40       # characters; a page below this is a scan, a drawing or blank
+LOW_TEXT = claims.LOW_TEXT
 
 def sync_pages(c):
     """Bring the page index up to date with docs, their file names and their part names. Quick when nothing changed."""
@@ -378,26 +386,111 @@ def page_texts(c, doc_id):
     t = c.execute("select text from fts where doc_id=?", (doc_id,)).fetchone()
     return split_pages(t["text"] if t else "")
 
+HOW = {0: "not checked", 1: "checked", 2: "read from the picture"}
+
+def fact_line(mpn, f):
+    return (f"fact {mpn} {f['param']} = {f['value']} {f['unit'] or ''}".rstrip() + (f" [{f['cond']}]" if f["cond"] else "")
+            + f" ({f['cite']}; {HOW[f['checked'] or 0]}{', doc ' + str(f['doc_id']) if f['doc_id'] else ''})")
+
+SHORT = {"abs": "absolute", "max": "maximum", "min": "minimum", "typ": "typical", "temp": "temperature", "op": "operating", "rec": "recommended",
+         "vin": "input voltage", "vout": "output voltage", "vdd": "supply voltage", "vcc": "supply voltage", "vs": "supply voltage", "iq": "quiescent current",
+         "iout": "output current", "tj": "junction temperature", "ta": "ambient temperature", "tstg": "storage temperature"}
+FILL = {"rating", "ratings", "value", "limit", "limits", "range", "datasheet"}
+
+def meaning(ws):
+    return {re.sub(r"s$", "", x) for w in ws for x in SHORT.get(w.lower(), w.lower()).split() if x not in FILL}
+
+def fit(asked, f):
+    """2 = the fact is what was asked, 1 = related, 0 = something else. `asked` is meaning() of the question without part names."""
+    has = meaning(re.findall(r"\w+", f["param"] or "")); both = asked & has
+    return 2 if has and has == asked else 1 if len(both) >= 2 or (both and both == has) else 0
+
 def cmd_ask(c, a):
     q = " ".join(a.query); sync_pages(c)
-    rows = rank_pages(c, q, a.mpn, a.category, a.limit); facts, notes = [], []
+    rows = rank_pages(c, q, a.mpn, a.category, a.limit); facts, notes, more, sure = [], [], [], False
+    names = {w.lower() for x in part_words(q) for w in re.findall(r"\w+", x)}
+    asked = meaning(w for w in words(q) if w.lower() not in names)
     for p in named_parts(c, q + " " + (a.mpn or "")):
-        facts += [{"mpn": p["mpn"], **{k: f[k] for k in ("param", "value", "unit", "cond", "cite", "doc_id")}}
-                  for f in c.execute("select * from facts where part_id=?", (p["id"],))]
+        n = 0
+        for f in c.execute("select * from facts where part_id=? order by id", (p["id"],)):
+            k = fit(asked, f)
+            if not k: n += 1; continue
+            sure |= k == 2 and bool(f["checked"])
+            facts.append((k, p["mpn"], f))
+        if n: more.append(f"{n} more facts of {p['mpn']}: show {p['mpn']}")
         for d in c.execute("select d.id, d.path from docs d join part_docs pd on pd.doc_id=d.id where pd.part_id=?", (p["id"],)):
             t = page_texts(c, d["id"]); low = sum(len(x.strip()) < LOW_TEXT for x in t)
             if low * 2 > len(t):
                 notes.append(f"{p['mpn']}: doc {d['id']} {os.path.basename(d['path'])} has no readable text on {low} of {len(t)} pages; look at them with: page {d['id']} N --png OUT.png")
     if a.json:
-        print(json.dumps({"question": q, "facts": facts, "notes": notes, "pages": [
+        print(json.dumps({"question": q, "facts": [{"mpn": m, **{k: f[k] for k in ("param", "value", "unit", "cond", "cite", "doc_id", "page", "checked")}} for _, m, f in facts], "notes": notes, "pages": [
             {"doc": r["doc_id"], "page": r["page"], "file": r["path"], "category": r["category"], "verified": r["verified"], "text": r["text"]} for r in rows]}, ensure_ascii=False))
     else:
-        for f in facts: print(f"fact {f['mpn']} {f['param']} = {f['value']} {f['unit'] or ''} {('[' + f['cond'] + ']') if f['cond'] else ''} ({f['cite']})")
+        for _, m, f in sorted(facts, key=lambda x: -x[0]): print(fact_line(m, f))
+        for x in more: print(x)
+        if sure:            # answered: name the pages only, their text is not needed
+            print("Quote a checked fact with its file and page. Other pages: " + ", ".join(f"doc {r['doc_id']} p.{r['page']}" for r in rows))
+            return
         for r in rows: print(f"doc {r['doc_id']} p.{r['page']} [{r['category']}] {os.path.basename(r['path'])}\n    {' '.join(r['s'].split())}")
         for n in notes: print("note:", n)
         if rows: print("Leads, not answers: read the page before quoting it (page DOC N, or --png for a table or a graph).")
         else: print("Nothing found. Try the datasheet's own English terms, or add the datasheet.")
     if not rows and not facts and not a.json: sys.exit(1)
+
+def verdict(c, doc, page, value, quote, unit):
+    d = c.execute("select path, pages from docs where id=?", (doc,)).fetchone()
+    if not d: return claims.NO, f"no doc {doc}", ""
+    t = page_texts(c, doc); t += [""] * ((d["pages"] or 0) - len(t))
+    rows = page_rows(d["path"], page) if 1 <= page <= len(t) else ""
+    return *claims.judge(t, page, value, quote, unit, rows), os.path.basename(d["path"] or "")
+
+CODE = {claims.OK: 0, claims.NO: 1, claims.LOOK: 3}
+
+def cmd_check(c, a):
+    say, why, name = verdict(c, a.doc_id, a.page, a.value, a.quote, a.unit)
+    print(f"{say}: {why}" + (f" ({name} p.{a.page})" if name else "")); sys.exit(CODE[say])
+
+def cmd_fact(c, a):
+    p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}: link a datasheet first")
+    docs = [r[0] for r in c.execute("select doc_id from part_docs where part_id=? order by doc_id", (p["id"],))]
+    if a.doc is None and len(docs) != 1: sys.exit(f"{p['mpn']} has {len(docs)} documents ({', '.join(map(str, docs))}): name one with --doc")
+    doc = a.doc or docs[0]
+    if doc not in docs: print(f"NO: doc {doc} is not a document of {p['mpn']}; link it first if it covers this part"); sys.exit(1)
+    if not a.quote and not a.eye: sys.exit("copy the row with --quote, or use --eye for a value read from the page's picture")
+    if a.quote: say, why, name = verdict(c, doc, a.page, a.value, a.quote, a.unit)
+    else:
+        d = c.execute("select path, pages from docs where id=?", (doc,)).fetchone()
+        name = os.path.basename(d["path"]); say, why = (claims.LOOK, "") if a.value.strip() and 1 <= a.page <= (d["pages"] or 0) else (claims.NO, "no value, or no such page")
+    if say == claims.NO or (say == claims.LOOK and not a.eye):
+        print(f"{say}: {why} ({name} p.{a.page}). Not recorded." + (" After looking (page DOC N --png), add --eye." if say == claims.LOOK else "")); sys.exit(CODE[say])
+    how = 1 if say == claims.OK else 2
+    c.execute("delete from facts where part_id=? and lower(param)=lower(?) and coalesce(cond,'')=coalesce(?,'')", (p["id"], a.param, a.cond))
+    c.execute("insert into facts(part_id,doc_id,param,value,unit,cond,cite,added_at,page,quote,checked) values(?,?,?,?,?,?,?,?,?,?,?)",
+              (p["id"], doc, a.param, a.value, a.unit, a.cond, f"{name} p.{a.page}" + (f", {a.cite}" if a.cite else ""), now(), a.page, a.quote, how)); c.commit()
+    print(f"recorded, {HOW[how]}: {p['mpn']} {a.param} = {a.value} {a.unit or ''} ({name} p.{a.page})" + (f"\n{why}" if how == 1 else ""))
+
+def cmd_facts(c, a):
+    if a.recheck:
+        for f in c.execute("select * from facts where page is not null and quote is not null and checked<>2").fetchall():
+            say, why, _ = verdict(c, f["doc_id"], f["page"], f["value"], f["quote"], f["unit"])
+            c.execute("update facts set checked=? where id=?", (int(say == claims.OK), f["id"]))
+            if say != claims.OK: print(f"{say}: {why}")
+        c.commit()
+    left = 0
+    for f in c.execute("select f.*, p.mpn from facts f join parts p on p.id=f.part_id order by p.mpn, f.id").fetchall():
+        left += not f["checked"]
+        if not f["checked"] or not a.unchecked: print(fact_line(f["mpn"], f))
+    print(f"{left} facts not checked" if left else "every fact is checked"); sys.exit(bool(left))
+
+def tidy(text):
+    """Page text for reading: gaps between columns cut to three spaces, at most one empty line."""
+    ls = [re.sub(r" {3,}", "   ", x).strip() for x in (text or "").replace("\f", "").splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(ls)).strip()
+
+def page_rows(path, n):
+    """The page read row by row, so that a table keeps a parameter and its value on one line. '' without pdftotext."""
+    try: return tidy(subprocess.run(["pdftotext", "-q", "-layout", "-enc", "UTF-8", "-f", str(n), "-l", str(n), path, "-"], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError): return ""
 
 def cmd_page(c, a):
     d = c.execute("select path, pages from docs where id=?", (a.doc_id,)).fetchone() or sys.exit(f"no doc {a.doc_id}")
@@ -408,7 +501,7 @@ def cmd_page(c, a):
         try: subprocess.run(["pdftoppm", "-f", str(a.page), "-l", str(a.page), "-r", "130", "-png", "-singlefile", d["path"], out], check=True)
         except (OSError, subprocess.CalledProcessError) as e: sys.exit(f"cannot draw the page: {e}")
         print(out + ".png"); return
-    x = t[a.page - 1].strip() if a.page <= len(t) else ""
+    x = page_rows(d["path"], a.page) or (t[a.page - 1].strip() if a.page <= len(t) else "")
     print(f"{d['path']} p.{a.page}\n\n" + (x or "(no text on this page: look at it with --png)"))
 
 def cmd_health(c, a):
@@ -464,7 +557,7 @@ def cmd_index(c, a):
                    f"[{os.path.basename(d['path'])}]({d['path'].replace(' ', '%20')}) |")
     open(os.path.join(HOME, "INDEX.md"), "w").write("\n".join(out) + "\n"); print(os.path.join(HOME, "INDEX.md"))
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("init"); sp.add_parser("stats"); sp.add_parser("index")
     p = sp.add_parser("import-dir"); p.add_argument("dir"); p.add_argument("--sources"); p.add_argument("--project")
@@ -490,11 +583,15 @@ def main():
     p = sp.add_parser("set-type"); p.add_argument("doc_id", type=int); p.add_argument("type")
     sp.add_parser("reverify")
     p = sp.add_parser("unlink"); p.add_argument("doc_id", type=int); p.add_argument("--mpn", required=True)
-    p = sp.add_parser("fact"); p.add_argument("mpn"); p.add_argument("param"); p.add_argument("value")
-    p.add_argument("--cite", required=True); p.add_argument("--unit"); p.add_argument("--cond"); p.add_argument("--doc", type=int)
+    p = sp.add_parser("fact"); p.add_argument("mpn"); p.add_argument("param"); p.add_argument("value"); p.add_argument("--page", type=int, required=True)
+    for k in ("quote", "cite", "unit", "cond"): p.add_argument("--" + k)
+    p.add_argument("--doc", type=int); p.add_argument("--eye", action="store_true")
+    p = sp.add_parser("check"); p.add_argument("doc_id", type=int); p.add_argument("page", type=int)
+    p.add_argument("--value", required=True); p.add_argument("--quote", required=True); p.add_argument("--unit")
+    p = sp.add_parser("facts"); p.add_argument("--unchecked", action="store_true"); p.add_argument("--recheck", action="store_true")
     p = sp.add_parser("use"); p.add_argument("mpn"); p.add_argument("--project", required=True); p.add_argument("--ref", required=True); p.add_argument("--note")
     p = sp.add_parser("categorize"); p.add_argument("--all", action="store_true")
-    a = ap.parse_args(); c = con()
+    a = ap.parse_args(argv); c = con()
     if a.cmd == "init": print(DB)
     elif a.cmd == "import-dir": cmd_import(c, a)
     elif a.cmd == "add":
@@ -541,11 +638,7 @@ def main():
     elif a.cmd == "unlink":
         p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}")
         c.execute("delete from part_docs where part_id=? and doc_id=?", (p["id"], a.doc_id)); c.commit()
-    elif a.cmd == "fact":
-        p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}: link a datasheet first")
-        doc = a.doc or (c.execute("select doc_id from part_docs where part_id=? limit 1", (p["id"],)).fetchone() or [None])[0]
-        c.execute("insert into facts(part_id,doc_id,param,value,unit,cond,cite,added_at) values(?,?,?,?,?,?,?,?)",
-                  (p["id"], doc, a.param, a.value, a.unit, a.cond, a.cite, now())); c.commit()
+    elif a.cmd in ("check", "fact", "facts"): {"check": cmd_check, "fact": cmd_fact, "facts": cmd_facts}[a.cmd](c, a)
     elif a.cmd == "use":
         p = find_part(c, a.mpn) or sys.exit(f"unknown part {a.mpn}")
         c.execute("insert or replace into usage values(?,?,?,?)", (p["id"], a.project, a.ref, a.note)); c.commit()

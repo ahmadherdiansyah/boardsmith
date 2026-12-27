@@ -26,7 +26,7 @@ plan a first power-up.
 | | [easyeda-pro-cli](skills/easyeda-pro-cli/SKILL.md) | Drives EasyEDA Pro from the terminal |
 | | [easyeda-wired-schematic](skills/easyeda-wired-schematic/SKILL.md) | Draws readable EasyEDA schematics with real wires |
 | Parts | [part-judge](skills/part-judge/SKILL.md) | Checks part choice, ratings and availability |
-| | [datasheet-db](skills/datasheet-db/SKILL.md) | Searchable library of your datasheets; answers a question with the file and page |
+| | [datasheet-db](skills/datasheet-db/SKILL.md) | Searchable library of your datasheets; answers a question with the file and page, checks that a value is really on that page, and serves other agents over MCP |
 | Calculate | [stackup-impedance](skills/stackup-impedance/SKILL.md) | Stackup and controlled impedance |
 | | [thermal-design](skills/thermal-design/SKILL.md) | Junction temperature, copper area, thermal vias |
 | | [kipi](skills/kipi/SKILL.md) | Power integrity with KiPI: IR drop, PDN, noise |
@@ -103,6 +103,7 @@ for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-de
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"
 done
 python3 skills/pcb-dashboard/tests/sheets_check.py
+python3 skills/datasheet-db/tests/check_test.py
 # pcb-judge needs KiCad's own Python:
 /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
   skills/pcb-judge/tests/run_selfcheck.py

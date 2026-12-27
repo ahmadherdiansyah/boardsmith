@@ -79,7 +79,7 @@ python3 $PJ/fetch_datasheet.py --url <maker PDF link> --mpn PE4259 --out <dir>  
 
 - First look in the datasheet database (datasheet-db skill: `dsdb.py show MPN`, `dsdb.py search ...`); it also holds
   facts already read with their citations. File every datasheet you fetch there (`dsdb.py add` / `dsdb.py fetch`),
-  record the facts you rely on with `dsdb.py fact ... --cite`, and the refdes with `dsdb.py use`.
+  record the facts you rely on with `dsdb.py fact ... --page N --quote "..."`, and the refdes with `dsdb.py use`.
 - Then look for datasheets the project already keeps (e.g. `docs/datasheet/` with a `SOURCES.md` index) and use
   those; put new ones where the project's rules say and record them the way it does.
 - The script keeps a PDF only if it is a real PDF whose text names the MPN or its family, and writes a manifest
