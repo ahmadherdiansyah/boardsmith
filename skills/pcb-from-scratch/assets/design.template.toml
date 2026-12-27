@@ -5,7 +5,7 @@
 name = ""
 cad = "kicad"          # kicad | easyeda
 board = ""             # the board file (.kicad_pcb or .eprj3), so that old reports are noticed
-router = ""            # chosen at stage 5: user | claude | split. Never an autorouter.
+router = ""            # chosen at stage 5: user | claude (the AI agent, any brand) | split. Never an autorouter.
 router_split = ""      # with "split": which nets are whose
 
 [requirements]

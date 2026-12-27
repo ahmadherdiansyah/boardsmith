@@ -29,7 +29,7 @@ ODB++ or HyperLynx file), solves the copper network, and reports:
 2. **Zone refill is a write.** KiPI's "Refill zones" option (default on in the
    plugin) refills zones inside KiCad before extracting. Turn it off, or work
    on a disposable copy, unless the user explicitly wants the project board
-   refilled and saved. If the project's CLAUDE.md or profile forbids saving
+   refilled and saved. If the project's CLAUDE.md, AGENTS.md or profile forbids saving
    zone refills, that rule wins even when the user asks casually.
 3. **Do not invent currents, tolerances or target impedances.** They come from
    the datasheet, the project's design database (if it has one) or a stated
@@ -61,7 +61,7 @@ Python 3.9 cannot run KiPI; the launcher hands off to KiPI's own environment.
 ### 1. Establish the question
 
 Which rails, what load currents, what voltage tolerance and what target
-impedance? Read the project's design database or design notes (CLAUDE.md
+impedance? Read the project's design database or design notes (CLAUDE.md or AGENTS.md
 says where, if anywhere) and the relevant
 datasheets. State the rail budget before solving; the PASS/FAIL comes from the
 load tolerance in the setup.

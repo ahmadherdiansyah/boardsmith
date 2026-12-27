@@ -44,7 +44,7 @@ else `~/Datasheets`). A link can hold a question or a part: `/#sheets/find/AD831
 
 ## Limits
 
-- **View only.** Adding a datasheet or a fact is also done in the conversation. An approval is still given in the conversation, and recorded in `design.toml` by Claude.
+- **View only.** Adding a datasheet or a fact is also done in the conversation. An approval is still given in the conversation, and recorded in `design.toml` by the agent.
 - **This computer only.** It listens on 127.0.0.1 and has no login. Do not forward the port or put it behind a tunnel.
 - **Out of date** marks a report or order file that is older than the board. Make it again; do not explain it away.
   The rule is `freshness()` in pcbflow.py, and `pcbflow.py status` prints the same as STALE. It needs the board file:

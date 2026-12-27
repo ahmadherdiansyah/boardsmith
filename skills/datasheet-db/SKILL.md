@@ -89,7 +89,7 @@ adding a rule to `RULES`, then `categorize`. Keep to two levels (`Power/LDO`), a
 
 `scripts/mcp_server.py` gives any MCP client (Codex, Cursor, OpenCode, ...) the same library and the same check:
 `datasheet_ask`, `datasheet_page`, `datasheet_check`, `datasheet_record_fact`. It needs only Python and pdftotext, runs over
-stdin/stdout and opens no port. In Claude Code this skill is enough; do not add the server there as well.
+stdin/stdout and opens no port. An agent that has this skill does not need the server too.
 Adding it changes that agent's settings, so do it only when the user asks. Codex:
 `codex mcp add datasheets -- python3 ~/.claude/skills/datasheet-db/scripts/mcp_server.py`; others:
 `{"mcpServers": {"datasheets": {"command": "python3", "args": ["<absolute path>/mcp_server.py"]}}}`.

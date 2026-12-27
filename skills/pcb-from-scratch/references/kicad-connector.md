@@ -2,7 +2,8 @@
 
 Tried end to end on 2026-12-25 with KiCad 10.0.6 and KiCAD-MCP-Server 2.7.0, on a
 USB-C, LDO and LED board with 9 parts and 2 layers. Items marked *untried* were not.
-Tools are named `mcp__kicad__*`. If they are not in the session, say so and ask the
+Tools come from the MCP server `kicad`; Claude Code names them `mcp__kicad__*`, other
+agents may name them differently. If they are not in the session, say so and ask the
 user to connect them; do not hand-edit board files as text.
 
 ~~~bash

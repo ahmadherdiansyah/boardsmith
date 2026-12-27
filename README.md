@@ -1,6 +1,8 @@
 # boardsmith
 
-Claude Code skills for designing, checking and releasing printed circuit boards.
+Skills for AI coding agents to design, check and release printed circuit boards.
+They work in Claude Code, Codex, Copilot, OpenCode and other agents that read
+`SKILL.md` files.
 
 Start with "design a PCB for X" and `pcb-from-scratch` guides the work from
 requirements to an order-ready package, calling the other skills along the way.
@@ -9,7 +11,7 @@ plan a first power-up.
 
 ## Principles
 
-- **No autorouter.** Every trace is routed by hand, by you or by Claude.
+- **No autorouter.** Every trace is routed by hand, by you or by the agent.
 - **No number without a source.** Values come from a datasheet, a calculation or
   a measurement, or are marked unverified.
 - **You approve the big decisions.** `pcb-from-scratch` stops at four gates, and
@@ -22,11 +24,11 @@ plan a first power-up.
 | Stage | Skill | What it does |
 |---|---|---|
 | Design | [pcb-from-scratch](skills/pcb-from-scratch/SKILL.md) | Runs the whole flow, from idea to release |
-| | [pcb-dashboard](skills/pcb-dashboard/SKILL.md) | Local web page with progress, reports, files and datasheet search; view only |
+| | [pcb-dashboard](skills/pcb-dashboard/SKILL.md) | Local web page with progress, reports and datasheet search |
 | | [easyeda-pro-cli](skills/easyeda-pro-cli/SKILL.md) | Drives EasyEDA Pro from the terminal |
 | | [easyeda-wired-schematic](skills/easyeda-wired-schematic/SKILL.md) | Draws readable EasyEDA schematics with real wires |
 | Parts | [part-judge](skills/part-judge/SKILL.md) | Checks part choice, ratings and availability |
-| | [datasheet-db](skills/datasheet-db/SKILL.md) | Searchable library of your datasheets; answers a question with the file and page, checks that a value is really on that page, and serves other agents over MCP |
+| | [datasheet-db](skills/datasheet-db/SKILL.md) | Searchable library of your datasheets; finds the page and checks values against it |
 | Calculate | [stackup-impedance](skills/stackup-impedance/SKILL.md) | Stackup and controlled impedance |
 | | [thermal-design](skills/thermal-design/SKILL.md) | Junction temperature, copper area, thermal vias |
 | | [kipi](skills/kipi/SKILL.md) | Power integrity with KiPI: IR drop, PDN, noise |
@@ -45,8 +47,20 @@ git clone https://github.com/ahmadherdiansyah/boardsmith.git
 python3 boardsmith/install.py
 ```
 
-Then start a new Claude Code session. The skills go to `~/.claude/skills/`, where
-they expect their own scripts.
+Then start a new session of your agent. The skills go to `~/.claude/skills/`, where
+they expect their own scripts, and each one is linked into `~/.agents/skills/`. So
+every agent uses the same copy, and one update reaches them all.
+
+| Agent | Finds the skills in | Tried |
+|---|---|---|
+| Claude Code | `~/.claude/skills` | used for all the work so far |
+| Codex, OpenCode, GitHub Copilot CLI | `~/.agents/skills` | lists all 16 skills; no board designed with it yet |
+| Gemini CLI, Cursor, Windsurf (Devin) | `~/.agents/skills` | no, from their documentation |
+| Cline | `~/.cline/skills`: add `--link ~/.cline/skills` | no, from its documentation |
+| Any other | its own skills folder: add `--link FOLDER` | no |
+
+`--claude-only` skips the links. An agent must be allowed to run commands and Python on
+your computer; one that runs in the cloud cannot reach KiCad or EasyEDA.
 
 To update:
 
@@ -63,23 +77,96 @@ If you installed v0.1.0 by copying, the changed skills are listed this way once.
 To see whether this computer has what each skill needs:
 
 ```bash
-python3 ~/.claude/skills/pcb-from-scratch/scripts/doctor.py          # add --test to run the self-checks too
+boardsmith doctor          # add --test to run the self-checks too, about two minutes
 ```
 
 It only looks. For anything missing it says which skills are affected and how to fix it.
 
+## Command
+
+The installer links one command, `boardsmith`, into `~/.local/bin`. If your shell does
+not find it, add that folder to your `PATH`.
+
+| Command | What it does |
+|---|---|
+| `boardsmith doctor` | Is this computer ready for each skill? |
+| `boardsmith dashboard [FOLDER]` | Projects and datasheets in a local web page |
+| `boardsmith init [FOLDER]` | Starts a project: makes `design.toml` |
+| `boardsmith status [FOLDER]` | Where a project stands and what it waits for |
+| `boardsmith power [FOLDER]` | Checks the power budget |
+| `boardsmith audit [FOLDER]` | Looks for files left by an autorouter |
+| `boardsmith datasheet ask "..."` | Searches the datasheet library |
+
+Designing and reviewing a board is done by asking your agent, not with this command.
+
+## Dashboard
+
+```bash
+boardsmith dashboard FOLDER --lang en
+```
+
+FOLDER is one project, or a folder that holds several. The page opens in your
+browser and follows the files as they change:
+
+- progress through the eight stages, and what is waiting for you
+- the check results, with layout findings shown on the board
+- KiPI voltage and temperature maps
+- decisions, files, and a warning when a report is older than the board
+- datasheet search that opens the right page with the words marked
+
+It is in English or Indonesian (`--lang id`) and works on a phone-sized screen.
+It is view only, runs on this computer only (127.0.0.1) and loads nothing from
+the internet.
+
+## Datasheets
+
+`datasheet-db` keeps your PDFs in one searchable library, in `~/Datasheets`. It is
+there so that an agent reads one page instead of a whole PDF, and does not answer
+from memory. Just ask your agent. From a terminal:
+
+```bash
+boardsmith datasheet import-dir FOLDER_WITH_PDFS
+boardsmith datasheet ask "AD8314 absolute maximum input power"    # best pages, and recorded facts
+boardsmith datasheet page 12 4                                    # read page 4 of document 12
+boardsmith datasheet check 12 4 --value 17 --unit dBm --quote "Equivalent Power 17 dBm"
+```
+
+`check` answers `OK`, `NO`, or `LOOK` when the text cannot decide and the page has to
+be looked at. A value is recorded as a fact only if it passes, or if it was read from
+the picture and marked so. Later questions are answered from that fact.
+
+`OK` means the value is on that page. It does not prove that it is the right column
+(min, typ, max) or part variant. Search uses no language model or cloud service.
+
+### Other agents
+
+An agent that has the skill needs nothing more. For one that cannot read skills, the
+same library is also an MCP server. For Codex:
+
+```bash
+codex mcp add datasheets -- python3 ~/.claude/skills/datasheet-db/scripts/mcp_server.py
+```
+
+For others, with the full path:
+
+```json
+{"mcpServers": {"datasheets": {"command": "python3", "args": ["/full/path/to/mcp_server.py"]}}}
+```
+
 ## Requirements
 
 - Python 3.11 or newer
+- For datasheets: poppler (`pdftotext`, `pdftoppm`), for example
+  `brew install poppler`
 - For KiCad work: KiCad, plus
   [KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server) for
-  `pcb-from-scratch`
+  `pcb-from-scratch`, added to your agent as an MCP server named `kicad`
 - For EasyEDA work: EasyEDA Pro with its command line
 - For `kipi`: KiPI, installed separately
 
 Developed on macOS. Paths to KiCad and EasyEDA in the skills are the macOS ones.
 `pcb-from-scratch` can also call the `lcsc` and `jlcpcb` skills from the
-kicad-happy plugin, which is not included here.
+kicad-happy, which is not included here.
 
 ## Status
 

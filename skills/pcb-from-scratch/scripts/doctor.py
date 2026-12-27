@@ -2,15 +2,16 @@
 """Is this computer ready for the boardsmith skills? Looks only; changes and installs nothing. Standard library only.
 
     doctor.py            programs found, and for each skill: ready, partly, or not ready and why
-    doctor.py --test     also run the skills' own self-checks (about a minute)
+    doctor.py --test     also run the skills' own self-checks (about two minutes)
     doctor.py --json     the same as JSON
 
 Exit 0 = every installed skill can do its main job, 1 = at least one cannot, 2 = could not run.
 """
-import argparse, concurrent.futures, hashlib, json, os, plistlib, shutil, subprocess, sys
+import argparse, concurrent.futures, hashlib, json, os, plistlib, re, shutil, subprocess, sys
 
 HOME = os.path.expanduser("~")
 SKILLS = os.path.join(HOME, ".claude", "skills")
+SHARED = os.path.join(HOME, ".agents", "skills")  # read by Codex, Copilot, Gemini CLI, Cursor, OpenCode, ...
 KICAD = "/Applications/KiCad/KiCad.app/Contents"
 KPY = KICAD + "/Frameworks/Python.framework/Versions/Current/bin/python3"
 EASYEDA = "/Applications/EasyEDA-Pro.app/Contents"
@@ -67,25 +68,65 @@ def kipi():
     return (True, tried("kipi", text)) if ok else (False, "its solver does not load: " + text)
 
 
+def plain(text):
+    """JSON from JSON with comments and trailing commas; strings are left as they are."""
+    keep = lambda m: m[0] if m[0].startswith('"') else ""
+    text = re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', keep, text, flags=re.S)
+    return re.sub(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', keep, text)
+
+
+def servers():
+    """[(where, its command, switched on)] for the server named kicad, [settings files that cannot be read]"""
+    found, bad = [], []
+    places = [("Claude Code", ".claude.json", "mcpServers"), ("Codex", ".codex/config.toml", "mcp_servers"), ("Copilot", ".copilot/mcp-config.json", "mcpServers"),
+              ("Cursor", ".cursor/mcp.json", "mcpServers"), ("Gemini CLI", ".gemini/settings.json", "mcpServers"),
+              ("OpenCode", ".config/opencode/opencode.json", "mcp"), ("OpenCode", ".config/opencode/opencode.jsonc", "mcp")]
+    for agent, rel, key in places:
+        path = os.path.join(HOME, *rel.split("/"))
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            if rel.endswith(".toml"):
+                import tomllib  # here, so that an older Python can still be told that it is too old
+                d = tomllib.loads(text)
+            else:
+                d = json.loads(plain(text))
+            projects = d.get("projects", {}) if agent == "Claude Code" else {}
+            for where, s in ((agent, d.get(key)), *((f"{agent} for {k} only", p.get(key)) for k, p in projects.items())):
+                if s and "kicad" in s:
+                    c = s["kicad"].get("command") or []
+                    found.append((where, [str(x) for x in (c if isinstance(c, list) else [c]) + s["kicad"].get("args", [])], s["kicad"].get("enabled", True)))
+                    break
+        except (OSError, ImportError, ValueError, AttributeError, TypeError) as e:
+            bad.append(f"~/{rel} ({type(e).__name__})")
+    return found, bad
+
+
 def connector():
     """Only names and commands are read; settings such as keys are never printed."""
-    try:
-        with open(os.path.join(HOME, ".claude.json"), encoding="utf-8") as f:
-            d = json.load(f)
-        found = [s for s in (d.get("mcpServers"), *(p.get("mcpServers") for p in d.get("projects", {}).values())) if s and "kicad" in s]
-    except (OSError, ValueError, AttributeError) as e:
-        return False, f"cannot read ~/.claude.json ({type(e).__name__})"
+    found, bad = servers()
     if not found:
-        return False, "no server named kicad in Claude Code"
-    s = found[0]["kicad"]
-    cmd = str(s.get("command", ""))
-    if cmd and not shutil.which(os.path.expanduser(cmd)):
-        return False, f"registered, but its command {cmd} is not found"
-    lost = [a for a in s.get("args", []) if str(a).endswith((".js", ".py")) and not os.path.exists(os.path.expanduser(a))]
-    return (False, "registered, but its program file is gone") if lost else (True, "registered; not started by this check")
+        return False, "no server named kicad in your agents' settings" + ("; cannot read " + ", ".join(bad) if bad else "")
+    good, why = [], []
+    for agent, cmd, on in found:
+        if not on:
+            why.append(f"registered in {agent}, but switched off there")
+        elif cmd and not shutil.which(os.path.expanduser(cmd[0])):
+            why.append(f"registered in {agent}, but its command {cmd[0]} is not found")
+        elif [a for a in cmd[1:] if a.endswith((".js", ".py")) and not os.path.exists(os.path.expanduser(a))]:
+            why.append(f"registered in {agent}, but its program file is gone")
+        else:
+            good.append(agent)
+    if good:
+        why.insert(0, f"registered in {', '.join(good)}; not started by this check")
+    return bool(good), "; ".join(why)
 
 
 def happy():
+    if all(os.path.isfile(os.path.join(SHARED, n, "SKILL.md")) for n in ("lcsc", "jlcpcb")):
+        return True, "found in ~/.agents/skills"
     root = os.path.join(HOME, ".claude")
     for base, dirs, _ in os.walk(os.path.join(root, "plugins")):
         if base.count(os.sep) - root.count(os.sep) > 6:
@@ -101,7 +142,7 @@ def yaml():
 
 
 def pdf():
-    gone = [x for x in ("pdftotext", "pdfinfo") if not shutil.which(x)]
+    gone = [x for x in ("pdftotext", "pdfinfo", "pdftoppm") if not shutil.which(x)]
     return not gone, ", ".join(gone) + " not found" if gone else "found"
 
 
@@ -117,8 +158,8 @@ PROBES = {
     "kicad": (kicad, "KiCad", "install KiCad 10 in /Applications from kicad.org"),
     "easyeda": (easyeda, "EasyEDA Pro", "install EasyEDA Pro in /Applications from easyeda.com"),
     "kipi": (kipi, "KiPI", "unpack KiPI, start it once so it builds its environment; other places: set KIPI_SRC and KIPI_PYTHON"),
-    "connector": (connector, "KiCad connector (MCP)", "set up KiCAD-MCP-Server and add it to Claude Code under the name kicad"),
-    "happy": (happy, "kicad-happy plugin", "install the kicad-happy plugin in Claude Code"),
+    "connector": (connector, "KiCad connector (MCP)", "set up KiCAD-MCP-Server and add it to your agent under the name kicad"),
+    "happy": (happy, "kicad-happy skills", "install kicad-happy: its lcsc and jlcpcb skills"),
     "yaml": (yaml, "PyYAML", "python3 -m pip install pyyaml"),
     "pdf": (pdf, "PDF text tools", "brew install poppler"),
     "browser": (browser, "Chrome or similar", "install Chrome, Chromium, Edge or Brave"),
@@ -144,7 +185,7 @@ NEEDS = {
     "eco-change": (["python"], []),
 }
 # Not needed by one skill as a whole: only for KiCad projects of pcb-from-scratch.
-KICAD_ONLY = [("connector", "drawing a KiCad board from Claude"), ("happy", "looking up LCSC parts and JLCPCB rules")]
+KICAD_ONLY = [("connector", "drawing a KiCad board from your agent"), ("happy", "looking up LCSC parts and JLCPCB rules")]
 
 
 def judge(skill, have, there):
@@ -229,6 +270,8 @@ def main():
         print(f"  {dict(ready='ready    ', partly='partly   ', no='NOT READY')[r['state']]}  {r['name']}{tail}")
         for w in r["why"] + ([r["note"]] if r["note"] else []):
             print(f"               {w}")
+    seen = sum(os.path.isfile(os.path.join(SHARED, n, "SKILL.md")) for n in NEEDS)
+    print(f"\nOther agents: {seen} of {len(NEEDS)} skills are in ~/.agents/skills" + ("" if seen == len(NEEDS) else "; install.py links them there"))
     count = lambda s: sum(r["state"] == s for r in rows)
     print(f"\n{count('ready')} ready, {count('partly')} partly, {count('no')} not ready."
           + ("" if a.test else " Self-checks not run; add --test."))

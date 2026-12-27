@@ -149,6 +149,6 @@ End with **Datasheets needed from you**: the list of parts you could not verify,
 ## Ground rules
 
 - Changing the design is a separate step: report first, and edit the schematic or BOM only when the user asks.
-  Then follow the project's own rules (e.g. datasheet-check and contract-sync rules in its CLAUDE.md, the
+  Then follow the project's own rules (e.g. datasheet-check and contract-sync rules in its CLAUDE.md or AGENTS.md, the
   easyeda-pro-cli swap procedure, PCB placement owned by the user).
 - Never place orders or call ordering APIs.

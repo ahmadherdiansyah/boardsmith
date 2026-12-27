@@ -14,7 +14,7 @@ segment; it may not decide where it goes.
 
 Anything that finds a path is forbidden. The list is in SKILL.md.
 
-## When Claude routes
+## When the agent routes
 
 1. **Print the pads.** Use `get_pads` for real positions, sizes and nets. Do not
    work from the drawing or from memory.

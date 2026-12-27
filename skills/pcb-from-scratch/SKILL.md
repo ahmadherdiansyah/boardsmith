@@ -36,7 +36,7 @@ skills do the calculating and reviewing; call them where the table says so.
 - **No number without a source.** Take it from a datasheet page, a measurement
   or a calculation. Otherwise leave `source` empty and call it unverified in
   the reply too.
-- **Project rules win.** If the project's CLAUDE.md says layout belongs to the
+- **Project rules win.** If the project's CLAUDE.md or AGENTS.md says layout belongs to the
   user, stages 5 to 7 produce instructions, not edits to the board file.
 - **A tool's "success" is not proof.** Judge by KiCad's ERC, netlist, DRC and a
   picture you have looked at.
@@ -94,7 +94,8 @@ HOLD while one is empty.
 - When copper, a part or a height changes, clear the results it touches and run
   those checks again.
 
-At stage 5, ask who routes: the user, Claude, or a split by net. Recommend the
+At stage 5, ask who routes: the user, you (`claude` in
+design.toml, whichever agent you are), or a split by net. Recommend the
 user for RF, switching regulators and high-speed pairs. Set `router` to match.
 
 ## At a gate
