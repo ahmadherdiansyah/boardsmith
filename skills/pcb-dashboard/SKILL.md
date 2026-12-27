@@ -33,7 +33,7 @@ readable ones: `pcb_judge.py ... --json analysis/judge.json --svg analysis/judge
 
 ## Datasheets
 
-The switch in the header goes between Projects and Datasheets. It reads the library of datasheet-db (`$DSDB_HOME`,
+The side menu (a row on top on a phone) holds the pages of the project and, below them, Datasheets. That part reads the library of datasheet-db (`$DSDB_HOME`,
 else `~/Datasheets`). A link can hold a question or a part: `/#sheets/find/AD8314%20input%20power`, `/#sheets/part/PE4259`.
 
 - Search ranks pages the same way as `dsdb.py ask`. It has no language model: it finds the page, the reader reads it.

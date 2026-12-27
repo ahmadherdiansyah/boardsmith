@@ -124,6 +124,7 @@ function drawSheets() {
   const s = S[lang], key = document.activeElement?.dataset?.key, here = at.view === "find" ? "find" : "library", e = document.activeElement, sel = key && e.type === "search" ? [e.selectionStart, e.selectionEnd] : null;
   document.title = `${s.sheets}: ${s[here]}`;
   const body = at.view === "find" ? finder() : !D.lib ? h("p", { class: "soft", role: "status" }, s.loading) : D.lib.error ? message(s.err[D.lib.error] || s.err.off) : at.view === "part" ? part(at) : shelf(at);
-  $("#main").replaceChildren(h("nav", { "aria-label": s.sheets }, ["find", "library"].map(x => h("a", { href: x === "find" ? "#sheets" + (D.asked ? "/find/" + encodeURIComponent(D.asked) : "") : "#sheets/library", "aria-current": x === here ? "page" : null }, s[x]))), h("div", { class: "sheets" }, body));
+  drawNav();
+  $("#main").replaceChildren(h("div", { class: "page sheets" }, body));
   if (key) { const n = document.querySelector(`[data-key="${CSS.escape(key)}"]`); if (n) { n.focus({ preventScroll: true }); if (sel) n.setSelectionRange(...sel); } }
 }

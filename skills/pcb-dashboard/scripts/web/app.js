@@ -20,7 +20,8 @@ const T = {
     kind: { voltage: "Tegangan", current: "Kepadatan arus", temperature: "Suhu", impedance: "Impedansi", probes: "Titik ukur dan kapasitor" }, sim: "Hasil simulasi, bukan pengukuran.",
     probe: "Titik", worst: "Tertinggi di bawah 100 MHz", at: "Pada", setTo: "diatur", noTarget: "Belum ada target, jadi tidak ada lulus atau gagal.",
     noSource: "tanpa sumber", noDec: "Belum ada keputusan yang dicatat.", why: "Alasan", source: "Sumber", search: "Cari keputusan", none: "Tidak ada yang cocok.",
-    main: "Proyek", cut: "Hanya 5000 berkas pertama yang ditampilkan.", errors: "Tidak bisa dibaca", updated: t => `Diperbarui ${t}`, off: t => `Server berhenti. Data dari ${t}.`, empty: "Tidak ada proyek (design.toml) di folder ini.", other: "English" },
+    main: "Proyek", cut: "Hanya 5000 berkas pertama yang ditampilkan.", errors: "Tidak bisa dibaca", updated: t => `Diperbarui ${t}`, off: t => `Server berhenti. Data dari ${t}.`, empty: "Tidak ada proyek (design.toml) di folder ini.", other: "English",
+    lookup: "Datasheet", serious: "temuan kritis atau tinggi", rest: (a, b, c) => `${a} sedang, ${b} rendah, ${c} info`, drcHit: "pelanggaran DRC", open2: n => `${n} belum tersambung`, okVolt: "tegangan chip lulus", okVoltOf: "di semua kasus simulasi", hotTop: "inti chip terpanas", hotAt: (w, l) => l ? `${w}, batas ${l} °C` : `${w}, tanpa batas`, latest: "Keputusan terbaru", allDec: n => `Lihat semua (${n})`, seeChecks: "Lihat semua pemeriksaan", front: "Gambar papan, buka tab Papan" },
   en: { project: "Project", overview: "Overview", checks: "Checks", board: "Board", power: "KiPI: power & heat", decisions: "Decisions", files: "Files",
     stage: ["Requirements", "Architecture", "Parts", "Schematic", "Layout preparation", "Routing", "Checks", "Release"],
     check: { pcb_judge: "Layout (pcb-judge)", kipi: "Power on the board (KiPI)", thermal: "Heat", mechanical: "Mechanical", test_access: "Test access" },
@@ -40,7 +41,8 @@ const T = {
     kind: { voltage: "Voltage", current: "Current density", temperature: "Temperature", impedance: "Impedance", probes: "Probes and capacitors" }, sim: "Simulated, not measured.",
     probe: "Probe", worst: "Highest below 100 MHz", at: "At", setTo: "set", noTarget: "No target is given, so there is no pass or fail.",
     noSource: "no source", noDec: "No decisions recorded yet.", why: "Why", source: "Source", search: "Search decisions", none: "Nothing matches.",
-    main: "Project", cut: "Only the first 5000 files are shown.", errors: "Could not be read", updated: t => `Updated ${t}`, off: t => `The server has stopped. Data from ${t}.`, empty: "No project (design.toml) in this folder.", other: "Bahasa Indonesia" } };
+    main: "Project", cut: "Only the first 5000 files are shown.", errors: "Could not be read", updated: t => `Updated ${t}`, off: t => `The server has stopped. Data from ${t}.`, empty: "No project (design.toml) in this folder.", other: "Bahasa Indonesia",
+    lookup: "Datasheets", serious: "critical or high findings", rest: (a, b, c) => `${a} medium, ${b} low, ${c} info`, drcHit: "DRC violations", open2: n => `${n} unconnected`, okVolt: "chip voltages pass", okVoltOf: "in all simulated cases", hotTop: "hottest chip core", hotAt: (w, l) => l ? `${w}, limit ${l} °C` : `${w}, no limit given`, latest: "Latest decisions", allDec: n => `See all (${n})`, seeChecks: "See all checks", front: "Picture of the board, open the Board tab" } };
 const TABS = ["overview", "checks", "board", "power", "decisions", "files"], SEV = ["critical", "high", "medium", "low", "info"];
 const $ = s => document.querySelector(s), store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const asked = new URLSearchParams(location.search).get("lang");
@@ -91,14 +93,16 @@ const views = {
     if (p.fresh.stale.length) wait.push([icon("warn"), t.oldList(p.fresh.stale.length), h("p", { class: "soft small" }, p.fresh.stale.map(x => x.path).join(", ")), h("p", { class: "soft small" }, t.oldWhy(when(p.fresh.changed)))]);
     else if (p.fresh.reports && !p.fresh.board) wait.push([icon("warn"), t.oldNo, h("p", { class: "soft small" }, t.oldNoWhy)]);
     if (p.unverified.length) wait.push([icon("warn"), t.unverified(p.unverified.length), h("p", { class: "soft small" }, p.unverified.join(", "))]);
-    const req = Object.entries(p.requirements).filter(([, v]) => text(v));
-    return [h("div", { class: "two" },
+    const req = Object.entries(p.requirements).filter(([, v]) => text(v)), done = [...p.decisions].reverse().slice(0, 4);
+    return [stats(), h("div", { class: "two" }, h("div", {},
       sec(t.you, wait.length ? [rows(wait), h("p", { class: "soft small" }, t.tell)] : r ? rows([[icon("good"), t.nothing]]) : rows([[icon("bad"), t.unreadable]])),
-      sec(t.req, req.length ? h("dl", {}, req.map(([k, v]) => [h("dt", {}, k.replaceAll("_", " ")), h("dd", {}, text(v))])) : h("p", { class: "soft" }, t.noReq)))];
+      sec(t.req, req.length ? h("dl", {}, req.map(([k, v]) => [h("dt", {}, k.replaceAll("_", " ")), h("dd", {}, text(v))])) : h("p", { class: "soft" }, t.noReq))), h("div", {},
+      r && sec(t.checks, rows(r.checks.map(c => [c.result && !c.skipped ? icon("ran", t.done) : icon(c.skipped ? "warn" : "none", c.skipped ? t.skipped : t.notRun), h("b", {}, t.check[c.name]), h("p", { class: "soft small clip" }, c.skipped ? `${t.skipped}: ${c.skipped}` : c.result || t.notRun)])), h("p", { class: "more" }, h("a", { href: "#checks" }, t.seeChecks))),
+      sec(t.latest, done.length ? [h("ol", { class: "log" }, done.map(d => h("li", {}, h("span", { class: "soft small" }, [text(d.date), t.stage[d.stage - 1]].filter(Boolean).join(" · ")), h("p", { class: "clip" }, text(d.what))))), h("p", { class: "more" }, h("a", { href: "#decisions" }, t.allDec(p.decisions.length)))] : h("p", { class: "soft" }, t.noDec))))];
   },
   checks() {
     const j = p.judge, d = j && j.drc;
-    return [p.review && sec(t.checks, oldTag(p.fresh.stale.some(x => x.kind !== "order"), t.oldChecks), rows(p.review.checks.map(c => [c.result && !c.skipped ? icon("ran", t.done) : icon(c.skipped ? "warn" : "none", c.skipped ? t.skipped : t.notRun),
+    return [p.review && sec(null, oldTag(p.fresh.stale.some(x => x.kind !== "order"), t.oldChecks), rows(p.review.checks.map(c => [c.result && !c.skipped ? icon("ran", t.done) : icon(c.skipped ? "warn" : "none", c.skipped ? t.skipped : t.notRun),
       h("h3", {}, t.check[c.name]), h("p", {}, c.result || (c.skipped ? "" : t.notRun)), c.skipped && h("p", {}, `${t.skipped}: ${c.skipped}`)])), h("p", { class: "soft small" }, t.ran)),
       j ? sec("pcb-judge", oldTag(stale(j.path)), rows([
         ...SEV.filter(s => j.counts[s]).map(s => [sevIcon(s), h("button", { onclick: () => { ui.sev = s; go("board"); } }, `${t.sev[s]}: ${j.counts[s]}`)]),
@@ -144,6 +148,21 @@ const views = {
     return [p.cut && sec(null, t.cut), ...Object.keys(groups).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map(g => h("section", {}, h("details", { open: rank(g) < 3 }, h("summary", {}, `${g || t.main} (${groups[g].length})`),
       h("div", { class: "scroll" }, h("table", {}, h("tbody", {}, groups[g].map(f => h("tr", {}, h("td", {}, link(f.path, g ? f.path.slice(g.length + 1) : f.path), stale(f.path) && icon("warn", t.old)), h("td", { class: "num soft" }, size(f.size)), h("td", { class: "num soft" }, when(f.mtime))))))))))];
   } };
+// The picture that looks most like the finished board: a silkscreen or 3D view of the top, then any board picture, then the findings map.
+function cover() {
+  const pics = p.files.map(f => f.path).filter(x => /^(docs|release|fab|analysis)\/[^/]*\.(png|jpe?g)$/i.test(x));
+  for (const like of [/(silk|3d|render)[^/]*top|top[^/]*(silk|3d|render)/i, /3d|render/i, /board[^/]*top|top[^/]*board/i, /board|routing|layout/i]) { const x = pics.find(f => like.test(f)); if (x) return x; }
+  return p.judge && p.judge.svg;
+}
+function stats() {
+  const j = p.judge, c = j && j.counts, d = j && j.drc, dc = p.kipi.filter(k => k.mode === "dc").flatMap(k => k.loads || []).filter(l => l.verdict), ok = dc.filter(l => l.verdict === "PASS").length;
+  const hot = p.kipi.filter(k => k.mode === "heat").flatMap(k => k.parts || []).filter(q => q.junction_c != null).sort((a, b) => b.junction_c - a.junction_c)[0], n = c ? (c.critical || 0) + (c.high || 0) : 0;
+  const one = (to, value, label, note, bad) => h("a", { class: "stat" + (value == null ? " none" : bad ? " bad" : ""), href: "#" + to }, h("strong", {}, value ?? "–"), h("b", {}, label), h("span", { class: "soft small" }, value == null ? t.notRun : note));
+  return h("div", { class: "stats" }, one("board", c && n, t.serious, c && t.rest(c.medium || 0, c.low || 0, c.info || 0), n > 0),
+    one("checks", d ? d.violations : null, t.drcHit, d && t.open2(d.unconnected), d && (d.violations || d.unconnected)),
+    one("power", dc.length ? `${ok}/${dc.length}` : null, t.okVolt, t.okVoltOf, ok < dc.length),
+    one("power", hot ? `${num(hot.junction_c, 0)} °C` : null, t.hotTop, hot && t.hotAt(hot.ref, hot.limit_c != null && num(hot.limit_c, 0)), hot && hot.verdict === "FAIL"));
+}
 const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${num(n / 1024, 0)} KB` : `${num(n / 1048576, 1)} MB`;
 
 const runs = () => { const order = { heat: 0, dc: 1, ac: 2 }; return [...p.kipi].sort((a, b) => (order[a.mode] ?? 9) - (order[b.mode] ?? 9) || a.path.localeCompare(b.path)); };
@@ -201,21 +220,28 @@ function impedance(k, about) {
 function tip(s, x, y) { const e = $("#tip"); e.hidden = !s; if (!s) return; e.textContent = s; e.style.left = Math.min(x + 14, innerWidth - e.offsetWidth - 8) + "px"; e.style.top = Math.min(y + 14, innerHeight - e.offsetHeight - 8) + "px"; }
 
 const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
-let last = "overview";     // project tab to come back to from the datasheets
 const go = x => { if (tab() === x) draw(); else location.hash = x; };
+const GLYPH = { overview: "M3 8l6-5 6 5v7H3z", checks: "M3 9.5l4 4L15 5", board: "M3 3h12v12H3zM7 7h4v4H7z", power: "M10 2L4 10h4l-1 6 6-8H9z", decisions: "M3 4h12M3 9h12M3 14h7", files: "M4 2h7l3 3v11H4zM11 2v3h3", find: "M12 12l4 4M13 7.5a5.500 5.500 0 1 1-11 0 5.500 5.500 0 0 1 11 0z", library: "M3 3h3v12H3zM8 3h3v12H8zM13 4l2.500 11" };
+function drawNav() {
+  const at = place(), here = at.on ? (at.view === "find" ? "find" : "library") : tab(), e = $("#nav"), key = e.contains(document.activeElement) && document.activeElement.dataset.key;
+  const item = (k, href, label, n) => h("a", { href, "data-key": "nav-" + k, "aria-current": k === here ? "page" : null }, h("svg", { class: "gl", viewBox: "0 0 18 18", "aria-hidden": "true" }, h("path", { d: GLYPH[k] })), label, n > 0 && h("span", { class: "n" }, n));
+  const count = p ? { board: p.judge ? p.judge.findings.length : 0, decisions: p.decisions.length, files: p.files.length } : {};
+  e.setAttribute("aria-label", t.main);
+  e.replaceChildren(...TABS.map(x => item(x, "#" + x, t[x], count[x])), h("h2", {}, t.lookup), item("find", "#sheets" + (D.asked ? "/find/" + encodeURIComponent(D.asked) : ""), S[lang].find), item("library", "#sheets/library", S[lang].library));
+  if (key) e.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  const on = e.querySelector("[aria-current]"); if (on && e.scrollWidth > e.clientWidth) e.scrollLeft = on.offsetLeft - e.offsetLeft - 40;
+}
 function draw() {
-  tip(); document.documentElement.lang = lang; $("#lang").textContent = t.other; $("[data-t=project]").textContent = t.project;
-  const sheets = place().on; $(".pick").hidden = sheets;
-  $("#areas").replaceChildren(...[["projects", !sheets, () => { location.hash = last; }], ["sheets", sheets, () => { if (!place().on) toSheets(); }]].map(([k, on, f]) => h("button", { type: "button", "data-key": "area-" + k, "aria-pressed": on ? "true" : "false", onclick: f }, S[lang][k])));
-  if (sheets) return drawSheets();
-  if (!p) { document.title = "boardsmith"; $("#main").replaceChildren(sec(null, t.empty)); return; }
-  document.title = p.name; const key = document.activeElement?.dataset?.key, here = tab(), r = p.review;
-  $("#main").replaceChildren(...[h("h1", {}, p.name), h("p", { class: "lead" }, headline()), oldTag(r && r.stages[6].done && p.fresh.stale.length > 0, t.oldHead),
-    r && h("ol", { class: "stages" }, r.stages.map(s => h("li", { class: (s.done ? "done" : "") + (s.done && s.gated && !s.approved ? " wait" : "") + (r.now.stage === s.n ? " now" : "") }, h("span", { class: "dot" }, s.done && s.gated && !s.approved ? "!" : s.done ? "✓" : s.n), h("b", {}, t.stage[s.n - 1]),
-      h("span", { class: "soft" }, s.gated && s.done ? (s.approved ? t.approved : t.needs) : s.done ? t.done : t.open)))),
-    h("nav", { role: "tablist" }, TABS.map(x => h("button", { role: "tab", id: "tab-" + x, "data-key": "tab-" + x, "aria-controls": "panel", "aria-selected": x === here ? "true" : "false", tabindex: x === here ? 0 : -1, onclick: () => go(x),
-      onkeydown: e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const n = TABS[(TABS.indexOf(x) + d + TABS.length) % TABS.length]; go(n); setTimeout(() => $("#tab-" + n).focus()); } } }, t[x]))),
-    h("div", { id: "panel", role: "tabpanel", "aria-labelledby": "tab-" + here }, errorBox(), views[here]())].filter(Boolean));
+  tip(); document.documentElement.lang = lang; $("#lang").textContent = t.other; $("[data-t=project]").textContent = t.project; drawNav();
+  if (place().on) return drawSheets();
+  if (!p) { document.title = "boardsmith"; $("#main").replaceChildren(h("div", { class: "page" }, sec(null, t.empty))); return; }
+  const key = document.activeElement?.dataset?.key, here = tab(), r = p.review, old = oldTag(r && r.stages[6].done && p.fresh.stale.length > 0, t.oldHead), pic = here === "overview" && cover();
+  document.title = `${p.name}: ${t[here]}`;
+  const top = here !== "overview" ? null : h("div", { class: "hero" }, h("div", { class: pic ? "page in" : "page" }, h("div", {}, h("h1", {}, p.name), h("p", { class: "lead" }, headline()), old,
+    r && h("ol", { class: "stages" }, r.stages.map(s => { const wait = s.done && s.gated && !s.approved;
+      return h("li", { class: wait ? "wait" : s.done ? "done" : r.now.stage === s.n ? "now" : null }, h("b", {}, t.stage[s.n - 1]), h("span", {}, wait ? t.needs : s.gated && s.done ? t.approved : s.done ? t.done : t.open)); }))),
+    pic && h("a", { class: "cover", href: "#board", "aria-label": t.front }, h("img", { src: `${url(pic)}?v=${p.version}`, alt: "" }))));
+  $("#main").replaceChildren(...[top, h("div", { class: "page" }, !top && [h("h1", {}, t[here]), h("p", { class: "lead soft" }, `${p.name}. ${headline()}`), old], errorBox(), views[here]())].filter(Boolean));
   if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 const get = async path => { const r = await fetch(path); if (!r.ok) throw new Error(r.status); return r.json(); };
@@ -226,11 +252,11 @@ async function load(id) {
   const want = list.find(x => x.id === id) || list.find(x => x.id === store.get("project")) || list[0];
   $("#project").replaceChildren(...list.map(x => h("option", { value: x.id, selected: want && x.id === want.id }, list.filter(y => y.name === x.name).length > 1 ? `${x.name} (${x.folder})` : x.name)));
   if (want) { p = await get("/api/project/" + want.id); p.id = want.id; store.set("project", want.id); } else p = null;
-  seen = new Date(); if (!place().on || first) draw(); first = false; live(true);
+  seen = new Date(); if (!place().on || first) draw(); else drawNav(); first = false; live(true);
 }
 $("#project").onchange = e => { ui = { sev: "all", pick: null, pic: null, q: "" }; load(e.target.value).catch(() => live(false)); };
 $("#lang").onclick = () => { lang = lang === "id" ? "en" : "id"; t = T[lang]; store.set("lang", lang); draw(); live(true); };
-addEventListener("hashchange", () => { if (place().on) { scrollTo(0, 0); draw(); sheetsOpen(); } else { last = tab(); draw(); } });
+addEventListener("hashchange", () => { if (place().on) { scrollTo(0, 0); draw(); sheetsOpen(); } else { scrollTo(0, 0); draw(); } });
 async function poll() {
   try { if (!p || (await get("/api/version/" + p.id)).version !== p.version) await load(p && p.id); else live(true); } catch { live(false); }
   setTimeout(poll, 3000);
