@@ -31,6 +31,7 @@
     "spacing_heights": 3.0,
     "spacing_mm": 0.762,
     "crosstalk_len_mm": 10.0,
+    "speaker_width_mm": 0.762,
     "return_via_radius_mm": 5.08,
     "pair_skew_mm": 1.27,
     "pair_skew_usb2_mm": 3.81,
@@ -229,6 +230,33 @@
       "_PWR"
     ],
     "bit_rates": {}
+  },
+  "audio": {
+    "speaker_patterns": [
+      "SPK",
+      "SPEAKER"
+    ],
+    "input_patterns": [
+      "MIC",
+      "LINE_?IN",
+      "AUDIO_?IN",
+      "^AF_"
+    ],
+    "exclude_patterns": [
+      "MICRO",
+      "BIAS",
+      "MUTE",
+      "CLK",
+      "SCK",
+      "_WS$",
+      "_DAT",
+      "_DOUT",
+      "_SEL$",
+      "_EN$",
+      "_SD$",
+      "_DET$",
+      "_INT$"
+    ]
   },
   "drc": {
     "enabled": true,

@@ -277,6 +277,30 @@
    "read": "text",
    "title": "PCBWay, PCB capabilities page, read 2026-12-24; limits change, check before ordering",
    "url": "https://www.pcbway.com/capabilities.html"
+  },
+  "SLAA896": {
+   "kind": "vendor",
+   "read": "text",
+   "title": "TI SLAA896, PCB Layout Guidelines for TAS2xxx Series Class-D Boosted Audio Amplifier, 2020",
+   "url": "https://www.ti.com/lit/pdf/slaa896"
+  },
+  "SLYT199": {
+   "kind": "vendor",
+   "read": "text",
+   "title": "TI SLYT199, Power supply decoupling and audio signal filtering for the Class-D audio power amplifier, 1999",
+   "url": "https://www.ti.com/lit/pdf/slyt199"
+  },
+  "SNAA050": {
+   "kind": "vendor",
+   "read": "text",
+   "title": "TI SNAA050B, Managing EMI in Class D Audio Applications",
+   "url": "https://www.ti.com/lit/pdf/snaa050"
+  },
+  "SBOA128": {
+   "kind": "vendor",
+   "read": "text",
+   "title": "TI SBOA128A, EMI Rejection Ratio of Operational Amplifiers, 2015",
+   "url": "https://www.ti.com/lit/pdf/sboa128"
   }
  },
  "rules": {
@@ -799,6 +823,58 @@
     [
      "ECSS",
      "13.13.2.2, 13.13.3"
+    ]
+   ]
+  },
+  "A01": {
+   "basis": "screening",
+   "note": "TI keeps every other signal away from a class D output, on the next layer too unless ground is between them, and gives no distance. The distance is the crosstalk limit of G05; the 10 mm length is a screening value.",
+   "cite": [
+    [
+     "SLAA896",
+     "2.4, p5"
+    ],
+    [
+     "LEARNEMC",
+     "answer"
+    ]
+   ]
+  },
+  "A02": {
+   "basis": "sourced",
+   "note": "30 mil on each of two layers, for amplifiers of the TAS2562 class (6.1 W). Smaller amplifiers need less, so this is only a prompt to calculate.",
+   "cite": [
+    [
+     "SLAA896",
+     "2.8, p7"
+    ]
+   ]
+  },
+  "A03": {
+   "basis": "screening",
+   "note": "TI keeps the inputs short and away from the outputs and coils, without a distance. The distance is the crosstalk limit of G05; the 10 mm length is a screening value.",
+   "cite": [
+    [
+     "SLYT199",
+     "p4 (printed 27)"
+    ],
+    [
+     "LEARNEMC",
+     "answer"
+    ]
+   ]
+  },
+  "A04": {
+   "basis": "sourced",
+   "note": "A quarter wave is the shortest efficient antenna, and shorter tracks pick up too. Amplifier inputs rectify the radio signal they receive. 2500 MHz is assumed when rf.max_freq_mhz is not set.",
+   "cite": [
+    [
+     "SNAA050",
+     "p2"
+    ],
+    [
+     "SBOA128",
+     "1.1-1.2, p2-4"
     ]
    ]
   },

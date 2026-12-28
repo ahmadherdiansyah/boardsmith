@@ -87,6 +87,17 @@ Thresholds can be changed in a --rules file (`thresholds`, `rf`, `signal`,
 | G13 | low | legs of a pair differ in layers or vias | principle: CONNOR13, SPRAAR7 |
 | G14 | low | track folds back within 3 heights (at most 0.762 mm) of itself for 5 mm | sourced: WU95, LEARNEMC |
 
+## Audio
+
+Which nets are audio comes from `audio.speaker_patterns` and `audio.input_patterns`.
+
+| ID | Severity | Fires when | Basis |
+|---|---|---|---|
+| A01 | medium / low | speaker output for 10 mm beside (3 heights, at most 0.762 mm), or right above or below on the next layer: an audio input / another signal | screening: SLAA896, LEARNEMC |
+| A02 | info | speaker tracks narrower than 0.762 mm, with their resistance | sourced: SLAA896 |
+| A03 | medium | audio input for 10 mm beside, or above or below, a converter's switch node or an RF track | screening: SLYT199, LEARNEMC |
+| A04 | low | on a board with RF nets, audio input track as long as a quarter wave at rf.max_freq_mhz (2500 when not set) | sourced: SNAA050, SBOA128 |
+
 ## Crystal and ESD
 
 | ID | Severity | Fires when | Basis |

@@ -175,6 +175,7 @@ NEEDS = {
     "datasheet-db": (["python"], [("pdf", "searching inside datasheets")]),
     "stackup-impedance": (["python"], [("yaml", "reading a stackup file")]),
     "thermal-design": (["python"], []),
+    "audio-design": (["python"], [("pcb-judge", "measuring the audio tracks on a layout")]),
     "kipi": (["python", "kipi"], [("yaml", "writing and checking a setup file")]),
     "pcb-judge": (["python"], [("kicad", "judging KiCad boards"), ("browser", "the full PDF report")]),
     "mechanical-fit": (["python"], [("yaml", "reading a stack file")]),

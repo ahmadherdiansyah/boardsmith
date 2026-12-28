@@ -5,6 +5,8 @@ RF paths are in `rules-rf.md`, digital high-speed in `rules-signal.md` and
 `rules-highspeed.md`. Sources: TI "High Speed Analog Design and Application
 Seminar, Section 5" (SLYP173) and Bay Area Circuits "Introduction to PCB
 Design" v1.1; page numbers are PDF pages, citation key in `sources.md`.
+Audio (speaker outputs, microphones, coupling capacitors, I2S) has its own
+sourced rules and calculators in the audio-design skill.
 
 ## Parasitics are the design
 

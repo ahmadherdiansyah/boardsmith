@@ -151,6 +151,7 @@ DEFAULT_THRESHOLDS = {
     "spacing_heights": 3.0,
     "spacing_mm": 0.762,
     "crosstalk_len_mm": 10.0,
+    "speaker_width_mm": 0.762,
     "return_via_radius_mm": 5.08,
     "pair_skew_mm": 1.27,
     "pair_skew_usb2_mm": 3.81,
@@ -1201,6 +1202,7 @@ class Judge:
         self.check_signal()
         self.check_stub()
         self.check_return_path()
+        self.check_audio()
         self.check_manufacturing()
         self.check_assembly()
         self.check_crystal_esd()
@@ -3000,6 +3002,104 @@ class Judge:
                     out.append((r1, r2, area))
         return out
 
+    def _overlap_next_layer(self, segs, others):
+        """{(other net, layer): length} where a track lies above or below another on the next copper layer.
+
+        Next to each other in the copper order means that no plane is between them. Crossings do not count.
+        """
+        spans = defaultdict(list)
+        for i, s in enumerate(segs):
+            for o in others:
+                a, b = self.layer_index.get(s["layer"]), self.layer_index.get(o["layer"])
+                if o["net"] == s["net"] or a is None or b is None or abs(a - b) != 1:
+                    continue
+                span = parallel_span(seg_of(s), seg_of(o))
+                if span and seg_seg_dist(seg_of(s), seg_of(o)) < (s["w"] + o["w"]) / 2.0:
+                    spans[(o["net"], o["layer"], i)].append(span)
+        total = defaultdict(float)
+        for (net, layer, _), items in spans.items():
+            end = float("-inf")
+            for lo, hi in sorted(items):
+                total[(net, layer)] += max(0.0, hi - max(lo, end))
+                end = max(end, hi)
+        return total
+
+    def _audio_company(self, segs, others):
+        """{other net: text} for nets that run beside or right above/below these tracks long enough to couple."""
+        need, out = self.th["crosstalk_len_mm"], {}
+        for (net, layer), r in coupled_runs(segs, others, lambda a, o: self.spacing_limit(a["layer"])).items():
+            if r["len"] >= need:
+                out[net] = "%s for %.1f mm at %.2f mm gap on %s" % (net, r["len"], r["gap"], self.layer_name.get(layer, "?"))
+        for (net, layer), length in self._overlap_next_layer(segs, others).items():
+            if length >= need:
+                out[net] = "%s for %.1f mm on %s, with no ground between" % (net, length, self.layer_name.get(layer, "?"))
+        return out
+
+    def check_audio(self):
+        cfg, power, sig = (self.cfg.get(k) or {} for k in ("audio", "power", "signal"))
+        skip = [re.compile(p) for p in cfg.get("exclude_patterns") or []]
+
+        def nets(key):
+            found = self.match_nets(cfg.get(key) or [r"$^"])
+            return {n for n in found if not net_hit(skip, n) and not self._is_gnd(n)}
+
+        speakers = nets("speaker_patterns")
+        inputs = nets("input_patterns") - speakers
+        routed = defaultdict(list)
+        for t in self.tracks:
+            routed[t["net"]].append(t)
+        self.metrics["audio_nets"] = {"speaker": sorted(n for n in speakers if n in routed),
+                                      "input": sorted(n for n in inputs if n in routed)}
+        rx = [re.compile(p) for p in power.get("patterns", POWER_PATTERNS)]
+        quiet = {n for n in routed if not n or self._is_gnd(n) or net_hit(rx, n)}
+        spk = [t for n in sorted(speakers) for t in routed.get(n, [])]
+        others = [t for t in self.tracks if t["net"] not in quiet | speakers]
+        worst = {True: {}, False: {}}
+        for n in sorted(speakers):
+            for other, text in self._audio_company(routed.get(n, []), others).items():
+                worst[other in inputs].setdefault(n, []).append(text)
+        for is_input, sev in ((True, "medium"), (False, "low")):
+            for n, texts in sorted(worst[is_input].items()):
+                self.add("A01", "audio", sev, "inferred",
+                         "Speaker output runs beside %s" % ("an audio input" if is_input else "another signal"),
+                         "%s and %s" % (n, "; ".join(sorted(texts)[:4])), net=n, at=[routed[n][0]["x1"], routed[n][0]["y1"]],
+                         rec="A class D output switches all the time: move the tracks apart, put ground between them, "
+                             "or cross at 90 degrees. Ignore this for a linear (class AB) amplifier.")
+        thin = []
+        for n in sorted({t["net"] for t in spk}):
+            width = min(t["w"] for t in routed[n])
+            if width < self.th["speaker_width_mm"] - 1e-6:
+                ohm = sum(seg_len(t) / 1000.0 / (58.0 * t["w"] * self._copper_mm(t["layer"])) for t in routed[n])
+                thin.append((-ohm, "%s %.2f mm wide, %.0f mm long, about %.0f mohm" % (
+                    n, width, sum(seg_len(t) for t in routed[n]), ohm * 1000)))
+        if thin:
+            self.add("A02", "audio", "info", "measured", "Speaker tracks are thin", "; ".join(t for _, t in sorted(thin)[:8]),
+                     rec="TI asks for 30 mil (0.76 mm) for amplifiers of about 6 W. For a smaller one, compare the "
+                         "resistance of both legs together with the speaker's impedance (audio-design, speaker).")
+        noisy = self.match_nets((power.get("switch_patterns") or []) or [r"$^"]) | self._rf_nets()
+        clocks = [re.compile(p) for p in sig.get("clock_patterns") or []]   # G05 reports clocks
+        noisy = {n for n in noisy - inputs - speakers if not net_hit(clocks, n) and not self._is_gnd(n)}
+        radio = [n for n in self._rf_nets() if n in routed]
+        for n in sorted(inputs):
+            segs = routed.get(n)
+            if not segs:
+                continue
+            hits = self._audio_company(segs, [t for t in self.tracks if t["net"] in noisy])
+            at = [segs[0]["x1"], segs[0]["y1"]]
+            if hits:
+                self.add("A03", "audio", "medium", "inferred", "Audio input runs beside a switching or RF track",
+                         "%s and %s" % (n, "; ".join(sorted(hits.values())[:4])), net=n, at=at,
+                         rec="Keep the input short and away from switch nodes, coils and RF, or put ground between them.")
+            length, quarter = sum(seg_len(t) for t in segs), self._wavelength_mm(segs[0]["layer"]) / 4.0
+            if radio and length >= quarter:
+                given = (self.cfg.get("rf") or {}).get("max_freq_mhz")
+                self.add("A04", "audio", "low", "measured" if given else "inferred",
+                         "Audio input is long enough to be an antenna",
+                         "%s: %.0f mm of track; a quarter wave at %.0f MHz%s is %.0f mm" % (
+                             n, length, self._rf_mhz(), "" if given else " (assumed)", quarter), net=n, at=at,
+                         rec="Move the first amplifier to the microphone, or filter the radio signal at its input pin. "
+                             "Set rf.max_freq_mhz to the transmitter's real frequency.")
+
     def check_manufacturing(self):
         th = self.th
         hits = Counter()
@@ -3972,6 +4072,13 @@ class Judge:
             "%d net(s), %d pair(s)%s" % (
                 len(hs), len(pairs), ": " + ", ".join("%s/%s" % tuple(p) for p in pairs[:3]) if pairs else "")
             if hs else "no routed net matched signal.high_speed_patterns")
+        audio = m.get("audio_nets") or {}
+        heard = (audio.get("speaker") or []) + (audio.get("input") or [])
+        i2s = sorted({t["net"] for t in self.tracks if "I2S" in (t["net"] or "").upper()})
+        row("Audio (A01-A04)", heard, "%d speaker net(s), %d input net(s): %s" % (
+            len(audio["speaker"]), len(audio["input"]), ", ".join(heard[:6])) if heard
+            else "no routed net matched audio.speaker_patterns or audio.input_patterns; " + (
+                "but there are I2S nets: %s" % ", ".join(i2s[:4]) if i2s else "fine for a board without audio"))
         geo = self.microstrip_geometry(F_CU)
         far = ("; %s is %.2f mm above the next layer, so plain microstrip needs very wide traces; use a coplanar line or a thinner dielectric" % (
             self.layer_name.get(F_CU, "top"), geo[0])) if geo and geo[0] > 0.4 and (hs or rf) else ""

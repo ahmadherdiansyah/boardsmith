@@ -31,6 +31,7 @@ plan a first power-up.
 | | [datasheet-db](skills/datasheet-db/SKILL.md) | Searchable library of your datasheets; finds the page and checks values against it |
 | Calculate | [stackup-impedance](skills/stackup-impedance/SKILL.md) | Stackup and controlled impedance |
 | | [thermal-design](skills/thermal-design/SKILL.md) | Junction temperature, copper area, thermal vias |
+| | [audio-design](skills/audio-design/SKILL.md) | Speaker, microphone, filter and clock numbers, each with its source |
 | | [kipi](skills/kipi/SKILL.md) | Power integrity with KiPI: IR drop, PDN, noise |
 | Check | [pcb-judge](skills/pcb-judge/SKILL.md) | Reviews a layout before fabrication |
 | | [mechanical-fit](skills/mechanical-fit/SKILL.md) | Enclosure fit and stack height |
@@ -68,7 +69,7 @@ every agent uses the same copy, and one update reaches them all.
 | Agent | Finds the skills in | Tried |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | used for all the work so far |
-| Codex, OpenCode, GitHub Copilot CLI | `~/.agents/skills` | lists all 16 skills; no board designed with it yet |
+| Codex, OpenCode, GitHub Copilot CLI | `~/.agents/skills` | lists all 17 skills; no board designed with it yet |
 | Gemini CLI, Cursor, Windsurf (Devin) | `~/.agents/skills` | no, from their documentation |
 | Cline | `~/.cline/skills`: add `--link ~/.cline/skills` | no, from its documentation |
 | Any other | its own skills folder: add `--link FOLDER` | no |
@@ -226,7 +227,7 @@ The tests that need no CAD program also run on GitHub, on Linux and macOS.
 ```bash
 python3 tests/test_install.py
 python3 skills/pcb-from-scratch/tests/test_doctor.py
-for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design \
+for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design audio-design \
          board-bringup easyeda-pro-cli kipi pcb-dashboard datasheet-db; do
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"
 done

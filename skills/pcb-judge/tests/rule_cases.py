@@ -994,6 +994,31 @@ def check_same_bus(tmp, make_judge):
     return []
 
 
+def check_audio_summary(tmp, make_judge):
+    """Thin speaker tracks are one finding; AF_ nets are audio; I2S without a known speaker net is not "no audio"."""
+    bad = []
+    b = B()
+    for i, net in enumerate(("SPK_P", "SPK_N", "SPK_P2")):
+        b.track(net, [(5, 5 + 5 * i), (30, 5 + 5 * i)], w=0.2)
+    b.track("AF_IN", [(5, 30), (30, 30)])
+    path = os.path.join(tmp, "audio.kicad_pcb")
+    b.save(path)
+    j = make_judge(path, {})
+    thin = [f for f in j.findings if f["rule"] == "A02"]
+    if len(thin) != 1 or any(n not in thin[0]["evidence"] for n in ("SPK_P", "SPK_N", "SPK_P2")):
+        bad.append("audio: want one A02 naming the three nets, got %s" % [f["evidence"] for f in thin])
+    if j.metrics["audio_nets"]["input"] != ["AF_IN"]:
+        bad.append("audio: AF_IN is an audio input, got %s" % j.metrics["audio_nets"])
+    b = B()
+    b.track("I2S_BCLK", [(5, 10), (30, 10)])
+    path = os.path.join(tmp, "i2s.kicad_pcb")
+    b.save(path)
+    row = [c for c in make_judge(path, {}).report()["coverage"] if c["area"].startswith("Audio")][0]
+    if row["judged"] or "I2S_BCLK" not in row["detail"]:
+        bad.append("audio: a board with I2S nets must be told so, got %s" % row)
+    return bad
+
+
 def check_coverage(tmp, make_judge):
     """A domain with nothing to look at must be reported as not judged."""
     failures = []
@@ -1668,8 +1693,119 @@ def run(tmp, make_judge):
             if rule in found:
                 failures.append("%s: %s must not fire" % (name, rule))
     for check in (check_evidence, check_spacing_follows_the_dielectric, check_courtyard_shapes, check_heat_source_distance,
-                  check_formulas, check_thermal_area, check_thermal_path, check_wording, check_open_nets, check_stackup_sublayers, check_coverage, check_same_bus, check_easyeda_pro, check_coplanar, check_currents,
+                  check_formulas, check_thermal_area, check_thermal_path, check_wording, check_open_nets, check_stackup_sublayers, check_coverage, check_same_bus, check_audio_summary, check_easyeda_pro, check_coplanar, check_currents,
                   check_drc_import, check_drc_leaves_the_project_alone, check_stale_fill, check_footprint_keepout,
                   check_diode_package_is_no_connector, check_rules_file, check_docs):
         failures += check(tmp, make_judge)
     return failures
+
+
+# --- audio: speaker outputs and microphone inputs
+def _speaker_beside(other, gap, layer=pcbnew.F_Cu, w=0.8):
+    b = B()
+    b.track("SPK_P", split(5, 25, 10.0), w=w)
+    b.track(other, split(5.5, 25.5, 10.0 + (w / 2 + 0.1 + gap if layer == pcbnew.F_Cu else gap)), layer=layer)
+    return b
+
+
+@case(fire=("A01:medium",))
+def speaker_output_beside_the_microphone():
+    return _speaker_beside("MIC_IN", 0.3)
+
+
+@case(fire=("A01:low",), quiet=("A01:medium",))
+def speaker_output_beside_a_control_line():
+    return _speaker_beside("BTN_1", 0.3)
+
+
+@case(quiet=("A01",))
+def speaker_output_well_away_from_the_microphone():
+    return _speaker_beside("MIC_IN", 1.5)
+
+
+@case(fire=("A01:medium",))
+def speaker_output_over_the_microphone_on_the_next_layer():
+    return _speaker_beside("MIC_IN", 0.0, layer=pcbnew.B_Cu)
+
+
+@case(quiet=("A01",))
+def speaker_output_crosses_the_microphone():
+    b = B()
+    b.track("SPK_P", split(5, 25, 10.0), w=0.8)
+    b.track("MIC_IN", [(15, 2), (15, 25)], layer=pcbnew.B_Cu)
+    return b
+
+
+@case(quiet=("A01",))
+def speaker_pair_runs_side_by_side():
+    """The two legs belong together, and so do ground and the amplifier's supply."""
+    b = B()
+    b.track("SPK_P", split(5, 25, 10.0), w=0.8)
+    b.track("SPK_N", split(5, 25, 11.0), w=0.8)
+    b.track("GND", split(5, 25, 9.2))
+    b.track("5V", split(5, 25, 11.8))
+    return b
+
+
+@case(quiet=("A01", "A02"))
+def speaker_enable_is_not_an_output():
+    b = B()
+    b.track("SPK_EN", split(5, 25, 10.0))
+    b.track("MIC_IN", split(5, 25, 10.4))
+    return b
+
+
+@case(fire=("A02:info",))
+def thin_speaker_track():
+    return _speaker_beside("BTN_1", 5, w=0.25)
+
+
+@case(quiet=("A02",))
+def wide_speaker_track():
+    return _speaker_beside("BTN_1", 5, w=0.8)
+
+
+def _microphone_beside(other, gap):
+    b = B()
+    b.track("MIC_IN", split(5, 25, 10.0))
+    b.track(other, split(5.5, 25.5, 10.2 + gap))
+    return b
+
+
+@case(fire=("A03:medium",))
+def microphone_beside_a_converter_switch_node():
+    return _microphone_beside("BUCK_SW", 0.3)
+
+
+@case(quiet=("A03",))
+def microphone_away_from_the_switch_node():
+    return _microphone_beside("BUCK_SW", 1.5)
+
+
+@case(quiet=("A03",))
+def microphone_beside_a_quiet_line():
+    return _microphone_beside("BTN_1", 0.3)
+
+
+def _microphone_and_radio(length, radio=True):
+    b = B(w=90)
+    b.track("MIC_IN", [(5, 10), (5 + length, 10)])
+    if radio:
+        b.track("RF_OUT", [(5, 30), (15, 30)], w=0.35)
+    return b
+
+
+@case(fire=("A04:low",))
+def long_microphone_track_near_a_radio():
+    """2500 MHz when not set: a quarter wave on an outer track is about 18 mm."""
+    return _microphone_and_radio(40)
+
+
+@case(quiet=("A04",))
+def short_microphone_track_near_a_radio():
+    return _microphone_and_radio(8)
+
+
+@case(quiet=("A04",))
+def long_microphone_track_without_a_radio():
+    return _microphone_and_radio(40, radio=False)

@@ -125,6 +125,7 @@ name matched a pattern. It has not passed.
 | "Not judged" says | Do this |
 |---|---|
 | RF paths / Power rails / High-speed: no net matched | Find the real net names (connector and module pins), put them in a rules.json (`rf.patterns`, `power.patterns`, `signal.high_speed_patterns`), run again |
+| Audio: no net matched | Only when the board has a speaker, microphone or line input: name its nets in `audio.speaker_patterns` and `audio.input_patterns`, run again |
 | Ampacity: no current given | Take currents from the datasheets, pass --current NET=A, run again |
 | Impedance: no stackup, or no Er in it | Ask for the fab's stackup; make no impedance claim |
 | Impedance: Zdiff not computed for a pair | The gap is outside the formula's range; use the fab's calculator |
@@ -168,6 +169,7 @@ Read the matching reference before writing a verdict:
 | Physics: Z0/Zdiff, via stub, thermal budget | references/physics-sources.md | R08, G07, G08, P05, P08 |
 | Crystal, ESD/TVS placement | references/rules-crystal-esd.md | C01-C03, E01-E03 |
 | Design-database drift (refs, nets) | built into the judge | DB01-DB04 |
+| Audio: speaker outputs, microphone and line inputs | the audio-design skill (its audio-method page) | A01-A04 |
 | Analog/mixed-signal: op-amps, ADC/DAC, bypass, stray C | references/rules-analog-mixed.md | P03 + bench |
 | DFM, DFT, assembly data, handoff | references/rules-dfm-assembly.md | S/M + fab DFM |
 | Every rule ID, threshold and basis | references/rule-index.md | all |
@@ -287,7 +289,7 @@ themselves (the handoff), never with "I fixed it".
 ## Related skills
 
 part-judge (component choice), stackup-impedance (Z0 and stackup design),
-kipi (IR drop and PDN), thermal-design, dft-testability (test access) and
+kipi (IR drop and PDN), thermal-design, audio-design (speaker, microphone, clocks), dft-testability (test access) and
 dfm-report-review (the fab's DFM answer). Hand a finding to the one that owns
 the deeper analysis instead of stretching this judge.
 
