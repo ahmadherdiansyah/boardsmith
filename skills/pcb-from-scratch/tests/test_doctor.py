@@ -83,9 +83,9 @@ with tempfile.TemporaryDirectory() as home:
         put(os.path.join(tools, x)); os.chmod(os.path.join(tools, x), 0o755)
     old, os.environ["PATH"] = os.environ["PATH"], tools
     check("page pictures need pdftoppm", doctor.pdf() == (False, "pdftoppm not found"), doctor.pdf()); os.environ["PATH"] = old
-    check("says when other agents cannot see the skills", "0 of 17" in run()[1], run()[1])
+    check("says when other agents cannot see the skills", "0 of 24" in run()[1], run()[1])
     os.makedirs(os.path.join(home, ".agents", "skills")); os.symlink(os.path.join(skills, "kipi"), os.path.join(home, ".agents", "skills", "kipi"))
-    check("counts the skills other agents can see", "1 of 17" in run()[1], run()[1])
+    check("counts the skills other agents can see", "1 of 24" in run()[1], run()[1])
     put(os.path.join(home, ".claude.json"), "{broken")
     check("broken settings file does not stop it", "Traceback" not in run()[1], run()[1])
     put(os.path.join(skills, "eco-change", "tests", "selfcheck.py"), "import sys; print('boom'); sys.exit(1)")

@@ -73,12 +73,12 @@ stay in the conversation.
 | # | Stage | Finished when | Use | Gate |
 |---|---|---|---|---|
 | 1 | Requirements | `[requirements]` is filled, or the open items are named | [front-end](references/front-end.md) | |
-| 2 | Architecture | block diagram, power budget and pin map exist; `pcbflow.py power` exits 0 | [front-end](references/front-end.md), datasheet-db | **yes** |
+| 2 | Architecture | block diagram, power budget and pin map exist; `pcbflow.py power` exits 0 | [front-end](references/front-end.md), datasheet-db; power-supply-design; battery-design if there is a cell; rf-design for a link budget | **yes** |
 | 3 | Parts | every part has an MPN, a datasheet, checked stock and a verified footprint. Look in datasheet-db first (`dsdb.py show`, `search`); call a value unsourced only after that | part-judge, datasheet-db, kicad-happy:lcsc | |
-| 4 | Schematic | ERC has 0 errors, the netlist matches the pin map, and the drawing is readable | [connector](references/kicad-connector.md); for EasyEDA easyeda-wired-schematic and [easyeda](references/easyeda.md); audio-design if there is sound | **yes** |
+| 4 | Schematic | ERC has 0 errors, schematic-review has no open high finding, the netlist matches the pin map, and the drawing is readable | [connector](references/kicad-connector.md); for EasyEDA easyeda-wired-schematic and [easyeda](references/easyeda.md); schematic-review; power-supply-design, emc-esd for every connector; rf-design, sensor-adc, motor-load-drive, battery-design, audio-design for the blocks that the board has | **yes** |
 | 5 | Layout preparation | stackup, rules, outline and draft placement are done, and the board's nets match the schematic | stackup-impedance, thermal-design, mechanical-fit, [connector](references/kicad-connector.md) | **yes**, and choose who routes |
 | 6 | Routing | nothing unconnected, DRC has 0 errors | [manual routing](references/manual-routing.md) | |
-| 7 | Checks | every `[check.*]` in design.toml has a result, and every finding is fixed or accepted by the user | pcb-judge, kipi, thermal-design, audio-design if there is sound, mechanical-fit, dft-testability | **yes** |
+| 7 | Checks | every `[check.*]` in design.toml has a result, and every finding is fixed or accepted by the user | pcb-judge, kipi, thermal-design, emc-esd, audio-design if there is sound, mechanical-fit, dft-testability | **yes** |
 | 8 | Release | the package is exported from the checked board and its files were opened | [connector](references/kicad-connector.md) or [easyeda](references/easyeda.md), kicad-happy:jlcpcb, hardware-docs, board-bringup | |
 
 If a listed skill is missing, do that check by hand and say it was by hand.

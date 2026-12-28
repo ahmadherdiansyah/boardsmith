@@ -32,8 +32,15 @@ plan a first power-up.
 | Calculate | [stackup-impedance](skills/stackup-impedance/SKILL.md) | Stackup and controlled impedance |
 | | [thermal-design](skills/thermal-design/SKILL.md) | Junction temperature, copper area, thermal vias |
 | | [audio-design](skills/audio-design/SKILL.md) | Speaker, microphone, filter and clock numbers, each with its source |
+| | [power-supply-design](skills/power-supply-design/SKILL.md) | Buck, boost, negative and linear supplies: coil, capacitors, input filter, hot plugging |
+| | [rf-design](skills/rf-design/SKILL.md) | Range, noise figure, IP3, filter and matching values, antenna lengths |
+| | [battery-design](skills/battery-design/SKILL.md) | Lithium cells: charging limits, protection levels, charger heat, run time |
+| | [emc-esd](skills/emc-esd/SKILL.md) | Emission limits and estimates, protection diodes and where to put them |
+| | [sensor-adc](skills/sensor-adc/SKILL.md) | ADC bits, sampling time, thermistor and RTD, filter, error budget |
+| | [motor-load-drive](skills/motor-load-drive/SKILL.md) | Stall current, driver heat, MOSFET gate and losses, energy that comes back |
 | | [kipi](skills/kipi/SKILL.md) | Power integrity with KiPI: IR drop, PDN, noise |
-| Check | [pcb-judge](skills/pcb-judge/SKILL.md) | Reviews a layout before fabrication |
+| Check | [schematic-review](skills/schematic-review/SKILL.md) | Reviews a schematic before layout: what an ERC cannot see, each rule with its source |
+| | [pcb-judge](skills/pcb-judge/SKILL.md) | Reviews a layout before fabrication |
 | | [mechanical-fit](skills/mechanical-fit/SKILL.md) | Enclosure fit and stack height |
 | | [dft-testability](skills/dft-testability/SKILL.md) | Test points and test access |
 | | [dfm-report-review](skills/dfm-report-review/SKILL.md) | Goes through the fab's DFM report |
@@ -69,7 +76,7 @@ every agent uses the same copy, and one update reaches them all.
 | Agent | Finds the skills in | Tried |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | used for all the work so far |
-| Codex, OpenCode, GitHub Copilot CLI | `~/.agents/skills` | lists all 17 skills; no board designed with it yet |
+| Codex, OpenCode, GitHub Copilot CLI | `~/.agents/skills` | listed 17 skills (tried before the last seven of the 24); no board designed with it yet |
 | Gemini CLI, Cursor, Windsurf (Devin) | `~/.agents/skills` | no, from their documentation |
 | Cline | `~/.cline/skills`: add `--link ~/.cline/skills` | no, from its documentation |
 | Any other | its own skills folder: add `--link FOLDER` | no |
@@ -227,7 +234,8 @@ The tests that need no CAD program also run on GitHub, on Linux and macOS.
 ```bash
 python3 tests/test_install.py
 python3 skills/pcb-from-scratch/tests/test_doctor.py
-for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design audio-design \
+for s in pcb-from-scratch eco-change mechanical-fit stackup-impedance thermal-design audio-design schematic-review \
+  power-supply-design rf-design battery-design emc-esd sensor-adc motor-load-drive \
          board-bringup easyeda-pro-cli kipi pcb-dashboard datasheet-db; do
   python3 skills/$s/tests/selfcheck.py || echo "FAILED: $s"
 done

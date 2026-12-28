@@ -288,8 +288,9 @@ themselves (the handoff), never with "I fixed it".
 
 ## Related skills
 
-part-judge (component choice), stackup-impedance (Z0 and stackup design),
-kipi (IR drop and PDN), thermal-design, audio-design (speaker, microphone, clocks), dft-testability (test access) and
+schematic-review (the circuit itself), part-judge (component choice), stackup-impedance (Z0 and stackup design),
+kipi (IR drop and PDN), thermal-design, audio-design (speaker, microphone, clocks), power-supply-design,
+rf-design, battery-design, emc-esd, sensor-adc, motor-load-drive (the numbers of each block), dft-testability (test access) and
 dfm-report-review (the fab's DFM answer). Hand a finding to the one that owns
 the deeper analysis instead of stretching this judge.
 
