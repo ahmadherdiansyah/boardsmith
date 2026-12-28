@@ -161,6 +161,8 @@ close("filter: pass band ripple", c.filter_(5, 100, ripple=0.1, at=100)[0]["att_
 true("noise prints the floor", "-111.0 dBm" in cli("noise --stage 20:0 --bw 2M")[1])
 exits("field --eirp 0 --mhz 10 --m 3", 2)
 exits("field --eirp -60 --mhz 30 --m 3", 0)
+close("a negative value after a space, on every Python", json.loads(cli("noise --stage 20:2 --stage -3:3 --json")[1])["nf_db"], 2.03, 0.003)
+exits("field --eirp -.5 --limit 100", 0)
 
 # ------------------------------------------------------------ the same for every calculator
 exits("nothing", 2)

@@ -337,7 +337,14 @@ def main(argv=None):
             key = key.lstrip("*")
             p.add_argument("--" + key, type=str if many else kind, required=word in need.split(),
                            action="append" if many else "store", default=default or None)
-    a = vars(ap.parse_args(argv))
+    # before Python 3.14 argparse takes the -3:3 in "--stage -3:3" for an option
+    words = []
+    for w in sys.argv[1:] if argv is None else argv:
+        if words and re.match(r"--[a-z]\w*$", words[-1]) and re.match(r"-[.\d]", w):
+            words[-1] += "=" + w
+        else:
+            words.append(w)
+    a = vars(ap.parse_args(words))
     fn, as_json = COMMANDS[a.pop("what")][0], a.pop("json")
     try:
         out, lines, bad = fn(**a)

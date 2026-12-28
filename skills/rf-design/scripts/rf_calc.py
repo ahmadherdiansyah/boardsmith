@@ -11,7 +11,7 @@
     python rf_calc.py mismatch --vswr 2                                              # or --rl 9.5, or --ohm 75
     python rf_calc.py antenna  --mhz 868 --mm 40                                     # lengths, short whip
 
-Values take p, n, u, m, k and M; write a negative number with = (--sens=-110) if your shell objects.
+Values take p, n, u, m, k and M. --json prints plain SI units.
 Exit code: 0 = fine, 1 = a sourced or given limit is broken, 2 = the input makes no sense.
 Pages and links: references/rf-method.md. Estimates, not a simulation and not a measurement.
 """
@@ -309,7 +309,14 @@ def main(argv=None):
             key = key.lstrip("*")
             p.add_argument("--" + key, type=str if many else kind, required=word in need.split(),
                            action="append" if many else "store", default=default or None)
-    a = vars(ap.parse_args(argv))
+    # before Python 3.14 argparse takes the -3:3 in "--stage -3:3" for an option
+    words = []
+    for w in sys.argv[1:] if argv is None else argv:
+        if words and re.match(r"--[a-z]\w*$", words[-1]) and re.match(r"-[.\d]", w):
+            words[-1] += "=" + w
+        else:
+            words.append(w)
+    a = vars(ap.parse_args(words))
     fn, as_json = COMMANDS[a.pop("what")][0], a.pop("json")
     try:
         out, lines, bad = fn(**a)
